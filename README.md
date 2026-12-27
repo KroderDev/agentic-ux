@@ -55,6 +55,8 @@ The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts by d
 
 Generate [offline evidence reports](docs/reports.md) from an existing pilot batch to compare observed task success and tester friction in JSON and Markdown.
 
+Use [the private HTML view](docs/html.md) to filter planned slots, inspect evidence references and compare compatible reports offline.
+
 Run `node src/compare.ts baseline.json candidate.json` for an [offline regression comparison and CI example](docs/comparison.md). Repeated new probe failures gate; pilot success changes are advisory.
 
 Use [offline calibration](docs/calibration.md) to replay benchmark scores from independent captures and measure precision, recall, false alarms, evidence coverage and repeatability. Human agreement and cost require additional review data.
