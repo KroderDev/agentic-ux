@@ -8,6 +8,23 @@ type View = {
   changed_pixels: number | null;
 };
 
+function changedPixels([
+  baseline,
+  candidate,
+  baselineRepeat,
+  candidateRepeat,
+]: Uint32Array[]) {
+  if (
+    baseline.some((pixel, i) => pixel !== baselineRepeat[i]) ||
+    candidate.some((pixel, i) => pixel !== candidateRepeat[i])
+  )
+    return null;
+  let count = 0;
+  for (let i = 0; i < baseline.length; i++)
+    if (baseline[i] !== candidate[i]) count++;
+  return count;
+}
+
 async function difference(width: number, images: string[]) {
   const browser = await chromium.launch({ timeout: 5000 });
   const timer = setTimeout(() => void browser.close().catch(() => {}), 3000);
@@ -16,42 +33,33 @@ async function difference(width: number, images: string[]) {
       offline: true,
       serviceWorkers: "block",
     });
-    return await page.evaluate(
-      async ({ width, images }) => {
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = 720;
-        const context = canvas.getContext("2d", { willReadFrequently: true })!;
-        async function decode(png: string) {
+    const samples: Uint32Array[] = [];
+    for (const png of images) {
+      const pixels = await page.evaluate(
+        async ({ width, png }) => {
           const image = new Image();
           image.src = `data:image/png;base64,${png}`;
           await image.decode();
-          if (
-            image.naturalWidth !== width ||
-            image.naturalHeight !== canvas.height
-          )
+          if (image.naturalWidth !== width || image.naturalHeight !== 720)
             throw new Error();
-          context.clearRect(0, 0, width, canvas.height);
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = 720;
+          const context = canvas.getContext("2d", {
+            willReadFrequently: true,
+          })!;
           context.drawImage(image, 0, 0);
-          const pixels = context.getImageData(0, 0, width, canvas.height).data;
-          return new Uint32Array(pixels.buffer);
-        }
-        const baseline = await decode(images[0]);
-        const candidate = await decode(images[1]);
-        const baselineRepeat = await decode(images[2]);
-        const candidateRepeat = await decode(images[3]);
-        if (
-          baseline.some((pixel, i) => pixel !== baselineRepeat[i]) ||
-          candidate.some((pixel, i) => pixel !== candidateRepeat[i])
-        )
-          return null;
-        let count = 0;
-        for (let i = 0; i < baseline.length; i++)
-          if (baseline[i] !== candidate[i]) count++;
-        return count;
-      },
-      { width, images },
-    );
+          return new Uint32Array(
+            context.getImageData(0, 0, width, 720).data.buffer,
+          );
+        },
+        { width, png },
+      );
+      if (!(pixels instanceof Uint32Array) || pixels.length !== width * 720)
+        throw new Error();
+      samples.push(pixels);
+    }
+    return changedPixels(samples);
   } finally {
     clearTimeout(timer);
     await browser.close();
@@ -77,13 +85,15 @@ export async function compareVisual(
       if (png) images.push(png.toString("base64"));
     }
     const size = { width, height: 720 } as const;
-    const count =
-      images.length === runs.length
-        ? await difference(width, images).catch(() => undefined)
-        : undefined;
-    if (count === undefined)
+    let count;
+    try {
+      if (images.length !== runs.length) throw new Error();
+      count = await difference(width, images);
+    } catch {
       views.push({ ...size, status: "unavailable", changed_pixels: null });
-    else if (count === null)
+      continue;
+    }
+    if (count === null)
       views.push({ ...size, status: "unstable", changed_pixels: null });
     else
       views.push({
@@ -95,6 +105,11 @@ export async function compareVisual(
   return { version: 1 as const, views };
 }
 
+export function visualExitCode({ views }: { views: View[] }) {
+  if (views.some((view) => view.changed_pixels === null)) return 3;
+  return views.some((view) => view.status === "changed") ? 1 : 0;
+}
+
 if (import.meta.main) {
   try {
     if (process.argv.length !== 5) throw new Error();
@@ -104,10 +119,7 @@ if (import.meta.main) {
       process.argv[4],
     );
     console.log(JSON.stringify(result));
-    if (result.views.some((view) => view.changed_pixels === null))
-      process.exitCode = 3;
-    else if (result.views.some((view) => view.status === "changed"))
-      process.exitCode = 1;
+    process.exitCode = visualExitCode(result);
   } catch {
     console.error("Invalid visual input");
     process.exitCode = 2;

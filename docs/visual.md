@@ -18,7 +18,7 @@ The baseline comes first. Each grant must be exactly `http://127.0.0.1:PORT`, de
 }
 ```
 
-At each width the adapter runs baseline, candidate, baseline, candidate in sequence. Each run starts fresh offline Chromium at device scale factor 1. It captures just the final viewport after the journey passes. A separate blank offline browser decodes the four PNGs in memory. Neither target receives any captures. The command saves no screenshots and prints no page text, image metadata or filenames.
+At each width the adapter runs baseline, candidate, baseline, candidate in sequence. Each run starts fresh offline Chromium at device scale factor 1. It captures just the final viewport after the journey passes. A separate blank offline browser decodes the four PNGs in memory. Node checks the decoded dimensions, repeatability and changed pixel count. Neither target receives any captures. The command saves no screenshots and prints no page text, image metadata or filenames.
 
 - `unavailable` means a run lacked passing evidence or a usable capture, or comparison failed. Examples include interrupted clicks, failed observations, rejected routed requests and outstanding reads.
 - `unstable` means at least one revision rendered different pixels across its two successful runs. Both inconclusive statuses have `changed_pixels: null` and take precedence over any changes at the other width (exit 3).
