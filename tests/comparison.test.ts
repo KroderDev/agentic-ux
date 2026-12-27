@@ -53,6 +53,20 @@ function run(
   }
 }
 
+test("provider comparisons require matching labels or two historical reports", () => {
+  const baseline = example();
+  const candidate = example("b");
+  assert.equal(run(baseline, candidate, 0).provider, undefined);
+  Object.assign(candidate.report, { provider: "ollama" });
+  run(baseline, candidate, 2);
+  for (const provider of ["llama", "mock"]) {
+    Object.assign(baseline.report, { provider });
+    run(baseline, candidate, 2);
+  }
+  Object.assign(baseline.report, { provider: "ollama" });
+  assert.equal(run(baseline, candidate, 0).provider, "ollama");
+});
+
 test("different targets and worse AI results leave deterministic checks clean", () => {
   const candidate = example("b", "failure");
   candidate.report.slots[0].duration_ms = 99999;

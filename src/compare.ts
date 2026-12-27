@@ -292,6 +292,7 @@ function compare(base: ReturnType<typeof load>, next: ReturnType<typeof load>) {
   assert.equal(base.conditions, next.conditions);
   assert.equal(base.fixture, next.fixture);
   assert.equal(base.report.suite_revision, next.report.suite_revision);
+  assert.equal(base.report.provider, next.report.provider);
   const regressions = [],
     unavailable = [];
   for (const [id, a] of base.runs[0]) {
@@ -314,6 +315,7 @@ function compare(base: ReturnType<typeof load>, next: ReturnType<typeof load>) {
       : "clean";
   return {
     status,
+    provider: base.report.provider,
     regressions,
     unavailable,
     advisory: advisory(base.report, next.report),

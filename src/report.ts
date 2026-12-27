@@ -114,6 +114,7 @@ export function replay(suite: Suite, batch: string) {
     evidence_refs: [],
   }));
   let revision: string | undefined;
+  let provider: string | undefined;
   const temperatures = new Map<string, number>();
   for (const name of entries(batch, 12)) {
     if (!/^run-[a-zA-Z0-9_-]+$/.test(name)) throw Error("Unexpected entry");
@@ -150,15 +151,18 @@ export function replay(suite: Suite, batch: string) {
     if (typeof model_revision !== "string" || revision !== model_revision)
       throw Error("Mixed models");
     if (revision === "mock-v1") {
+      provider = "mock";
       if (temperature !== null || configuration !== revision)
         throw Error("Invalid mock settings");
     } else {
+      provider ??=
+        configuration === `ollama-v1-t${temperature}` ? "ollama" : "llama";
       if (
         !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision) ||
         !Number.isFinite(temperature) ||
         temperature < 0 ||
         temperature > 2 ||
-        configuration !== `llama-v1-t${temperature}` ||
+        configuration !== `${provider}-v1-t${temperature}` ||
         (temperatures.has(slot.model) &&
           temperatures.get(slot.model) !== temperature)
       )
@@ -182,10 +186,10 @@ export function replay(suite: Suite, batch: string) {
       evidence_refs: result.observations.map((o) => o.evidence_ref),
     });
   }
-  return validateReport(summarize(plan.suite_revision, slots));
+  return validateReport(summarize(plan.suite_revision, slots, provider));
 }
 
-function summarize(suite_revision: string, slots: Slot[]) {
+function summarize(suite_revision: string, slots: Slot[], provider?: string) {
   const groups = [];
   for (const members of Map.groupBy(
     slots,
@@ -197,6 +201,7 @@ function summarize(suite_revision: string, slots: Slot[]) {
   return {
     version: 1,
     experiment_id: "order-cancellation",
+    ...(provider === undefined ? {} : { provider }),
     suite_revision,
     overall: metrics(slots),
     groups,
@@ -224,8 +229,12 @@ const outcomes = [
 ];
 
 export function validateReport(value: unknown) {
-  const { suite_revision, slots } = value as ReturnType<typeof summarize>;
+  const { suite_revision, slots, provider } = value as ReturnType<
+    typeof summarize
+  >;
   if (
+    (provider !== undefined &&
+      !["mock", "llama", "ollama"].includes(provider)) ||
     typeof suite_revision !== "string" ||
     !/^[a-f0-9]{64}$/.test(suite_revision) ||
     !Array.isArray(slots) ||
@@ -288,7 +297,7 @@ export function validateReport(value: unknown) {
       };
     },
   );
-  const expected = summarize(suite_revision, checked);
+  const expected = summarize(suite_revision, checked, provider);
   if (!isDeepStrictEqual(value, expected)) throw Error("Inconsistent report");
   return expected;
 }
@@ -304,6 +313,8 @@ function markdown(report: ReturnType<typeof replay>) {
     "# Order cancellation",
     "",
     `Suite revision: \`${report.suite_revision}\``,
+    "",
+    `Provider: ${report.provider ?? "unknown"}`,
     "",
     "Each denominator counts planned slots. Tester blocks can overlap success. Missing means at least one expected observation is absent.",
     "",

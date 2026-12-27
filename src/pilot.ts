@@ -26,10 +26,10 @@ export async function runPilot(args: string[], env: NodeJS.ProcessEnv) {
     args.length !== 3 ||
     !root ||
     !output ||
-    (mode !== "llama" && mode !== "mock")
+    (mode !== "llama" && mode !== "ollama" && mode !== "mock")
   )
     throw Error("Invalid arguments");
-  const slots = mode === "llama" ? localSlots(env) : undefined;
+  const slots = mode === "mock" ? undefined : localSlots(env, mode);
   const suite = loadSuite(root);
   const plan = suite.plan("order-cancellation");
   if (plan.runs.length !== 12) throw Error("Unsupported matrix");

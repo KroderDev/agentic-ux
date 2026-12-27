@@ -103,6 +103,7 @@ test("saved replay counts task success independently of tester friction and reta
   });
   const report = replay(reviewed, batch);
   assert.equal(report.version, 1);
+  assert.equal(report.provider, "mock");
   assert.equal(report.slots.length, 12);
   assert.deepEqual(
     report.slots.map((s) => s.outcome),
@@ -190,6 +191,38 @@ test("rejects stale, duplicate, malformed or mixed attempts", (t) => {
   }
 });
 
+test("replay binds both temperature slots to one provider even at the same revision", (t) => {
+  const { batch, reviewed, save } = fixture(t);
+  const trace = { initial, steps: [], stop: "finish" };
+  const model_revision = "a".repeat(64);
+  save(1, trace, {
+    model_revision,
+    temperature: 0,
+    configuration: "ollama-v1-t0",
+  });
+  assert.equal(replay(reviewed, batch).provider, "ollama");
+  for (const configuration of [
+    "llama-v1-t0.6",
+    "ollama-v1-t0",
+    "other-v1-t0.6",
+  ]) {
+    const { dir } = save(3, trace, {
+      model_revision,
+      temperature: 0.6,
+      configuration,
+    });
+    assert.throws(() => replay(reviewed, batch));
+    rmSync(dir, { recursive: true });
+  }
+  save(3, trace, {
+    model_revision,
+    temperature: 0.6,
+    configuration: "ollama-v1-t0.6",
+  });
+  const report = replay(reviewed, batch);
+  assert.throws(() => validateReport({ ...report, provider: secret }));
+});
+
 test("command binds the selected assertion digest, writes deterministic private reports and refuses overwrite", (t) => {
   const { root, batch, save } = fixture(t);
   save(
@@ -224,7 +257,8 @@ test("command binds the selected assertion digest, writes deterministic private 
     if (!name) continue;
     const text = readFileSync(path, "utf8");
     assert.equal(text, readFileSync(join(root, "second", name), "utf8"));
-    assert.doesNotMatch(text, /CANARY|https|llama|Private|tmp/);
+    assert.match(text, /llama/);
+    assert.doesNotMatch(text, /CANARY|https|llama-v1|Private|tmp/);
     if (name.endsWith("json"))
       assert.equal(JSON.parse(text).slots[0].outcome, "unverified");
     else {
