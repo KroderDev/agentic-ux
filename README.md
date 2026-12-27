@@ -87,7 +87,7 @@ Follow the [installation and review guide](docs/execution-skills.md) to copy eit
 
 ## Browser diagnostics
 
-Use [the local app adapter](docs/app.md) to check a synthetic application you control. Grant its exact loopback origin separately from the JSON file describing the expected role, accessible name and optional button or link activation.
+Use [the local app adapter](docs/app.md) to check a synthetic application you control. Grant its exact loopback origin separately from the JSON scenario. Version 1 supports a single optional activation. Version 2 supports up to eight steps, including fixed sample input, keyboard actions, scrolling and navigation to a named destination.
 
 Run `node src/todomvc.ts ../ux-test-suite "$dist"` after [downloading the pinned TodoMVC distribution](docs/todomvc.md). Offline Chromium sessions check which task changed and whether the list survives a refresh at 390 and 1280 CSS pixels.
 

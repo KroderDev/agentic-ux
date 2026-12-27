@@ -12,6 +12,28 @@ const before = { role: "heading", name: "Reading list" };
 const activate = { role: "button", name: "Save for later" };
 const after = { role: "heading", name: "Saved for later" };
 const config = { version: 1, path: "/", before, activate, after };
+const button = { action: "activate", target: activate };
+const textbox = { role: "textbox", name: "Title" };
+const fill = { action: "fill", target: textbox, sample: "title" };
+const press = (target: object, key: string) => ({
+  action: "press",
+  target,
+  key,
+});
+const journey = { version: 2, path: "/", before, steps: [button], after };
+
+function observed(completed_steps: number, outcome = "pass") {
+  return {
+    version: 2,
+    outcome,
+    evidence: {
+      before: true,
+      completed_steps,
+      afterChecked: outcome !== "unverified",
+      after: outcome === "pass",
+    },
+  };
+}
 
 async function fixture(t: TestContext, value: object = config) {
   const dir = await mkdtemp(".app-");
@@ -38,6 +60,348 @@ const pass = {
   outcome: "pass",
   evidence: { before: true, activated: true, afterChecked: true, after: true },
 };
+
+test("journey command counts delivered clicks before checking the result", async (t) => {
+  const origin = await serve(t, (_, res) =>
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(
+        `<h1>Reading list</h1><button onclick="if(event.isTrusted) this.previousSibling.textContent='Saved for later'">Save for later</button>`,
+      ),
+  );
+  const file = await fixture(t, journey);
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [
+    "src/app.ts",
+    origin,
+    file,
+  ]);
+  assert.equal(stderr, "");
+  assert.deepEqual(JSON.parse(stdout), observed(1));
+  await writeFile(file, JSON.stringify({ ...journey, after: before }));
+  assert.deepEqual(await checkApp(origin, file), observed(1, "failure"));
+});
+
+test("concurrent journeys fill and traverse a local form with real keys", async (t) => {
+  const seen: string[] = [];
+  const origin = await serve(t, (req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { "content-type": "text/html" }).end(`
+      <h1>Reading list</h1><form action="/private" method="post">
+      <input type="search" aria-label="Title"><button>Save for later</button></form>
+      <script>
+      const keys = [];
+      document.onkeydown = e => { if(e.isTrusted) keys.push(e.code) };
+      document.querySelector('form').onsubmit = e => {
+        e.preventDefault();
+        if (!localStorage.used && document.querySelector('input').value === 'Paper Moon' && keys.join() === 'Tab,ShiftLeft,Tab,Tab,Space')
+          document.querySelector('h1').textContent = 'Saved for later';
+        localStorage.used = '1';
+      };
+      </script>`);
+  });
+  const tab = press(textbox, "Tab");
+  const file = await fixture(t, {
+    ...journey,
+    steps: [
+      fill,
+      tab,
+      press(activate, "Shift+Tab"),
+      tab,
+      press(activate, "Space"),
+    ],
+  });
+  assert.deepEqual(
+    await Promise.all([checkApp(origin, file), checkApp(origin, file)]),
+    [observed(5), observed(5)],
+  );
+  assert.deepEqual(seen, ["GET /", "GET /"]);
+});
+
+const scroll = { action: "scroll", pixels: 500 };
+const link = {
+  action: "activate",
+  target: { role: "link", name: "Details" },
+  path: "/details",
+};
+
+test("journeys scroll the viewport then follow the declared link", async (t) => {
+  const origin = await serve(t, (req, res) => {
+    res.writeHead(200, { "content-type": "text/html" }).end(
+      req.url === "/details"
+        ? "<h1>Saved for later</h1>"
+        : `
+      <h1>Reading list</h1><div style="height:1600px"></div><a hidden href="/details">Details</a>
+      <script>onscroll=()=>{if(scrollY===500) document.querySelector('a').hidden=false}</script>`,
+    );
+  });
+  const file = await fixture(t, { ...journey, steps: [scroll, link] });
+  assert.deepEqual(await checkApp(origin, file), observed(2));
+});
+
+test("Enter on a focused link follows a local navigation", async (t) => {
+  const origin = await serve(t, (req, res) =>
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(
+        req.url === "/details"
+          ? "<h1>Saved for later</h1>"
+          : `<h1>Reading list</h1><input aria-label="Title"><a href="/details">Details</a>`,
+      ),
+  );
+  const file = await fixture(t, {
+    ...journey,
+    steps: [fill, press(textbox, "Tab"), press(link.target, "Enter")],
+  });
+  assert.deepEqual(await checkApp(origin, file), observed(3));
+});
+
+test("journeys reject malformed steps and duplicate keys before visiting", async (t) => {
+  const file = await fixture(t);
+  const origin = "http://127.0.0.1:3000";
+  const json = JSON.stringify(journey);
+  for (const data of [
+    json.replace('"role"', '"r\\u006fle":"link","role"'),
+    json.replace('"action"', '"action":"press","action"'),
+    json + " ".repeat(4096),
+    ...[
+      { activate },
+      { path: "/?x" },
+      { before: textbox },
+      { steps: [] },
+      { steps: Array(9).fill(button) },
+      ...[
+        null,
+        { action: "click", target: activate },
+        { ...button, path: "/" },
+        { ...link, path: undefined },
+        { ...link, path: "//private" },
+        { ...fill, value: "private" },
+        { ...fill, sample: "private" },
+        { ...fill, target: activate },
+        { ...fill, target: { ...textbox, selector: "private" } },
+        press(before, "Enter"),
+        press(textbox, "Escape"),
+        press({ ...textbox, name: " " }, "Tab"),
+        ...[0, -1, 1.5, 721, "500"].map((pixels) => ({ ...scroll, pixels })),
+      ].map((step) => ({ steps: [step] })),
+    ].map((change) => JSON.stringify({ ...journey, ...change })),
+  ]) {
+    await writeFile(file, data);
+    await assert.rejects(checkApp(origin, file), {
+      message: "Invalid app input",
+    });
+  }
+});
+
+test("interrupted journeys stop at the last observed step despite a matching heading", async (t) => {
+  const input = '<input aria-label="Title"';
+  const cases: [string, object[], number][] = [
+    ["", [scroll], 0],
+    [`${input} role="textbox" type="password">`, [fill], 0],
+    [`${input} readonly>`, [fill], 0],
+    [`${input} hidden>`, [fill], 0],
+    [`${input}>${input}>`, [fill], 0],
+    [`${input} oninput="this.remove()">`, [fill], 0],
+    [`${input} onfocus="this.type='password'">`, [fill], 0],
+    [`${input}>`, [press(textbox, "Enter")], 0],
+    [
+      `${input} onkeydown="event.preventDefault()">`,
+      [fill, press(textbox, "Tab")],
+      1,
+    ],
+    [`${input} onkeydown="this.remove()">`, [fill, press(textbox, "Enter")], 1],
+    [
+      `${input}><button>Save for later</button>`,
+      [fill, press(activate, "Space")],
+      1,
+    ],
+    [
+      `<button onmousedown="this.remove()">Save for later</button>`,
+      [button],
+      0,
+    ],
+    [`<a href="/details" onclick="return false">Details</a>`, [link], 0],
+    [
+      `<a href="/" onclick="return false">Details</a>`,
+      [{ ...link, path: "/" }],
+      0,
+    ],
+  ];
+  let html = "";
+  const origin = await serve(t, (_, res) =>
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(`<h1>Reading list</h1>${html}`),
+  );
+  for (const [markup, steps, count] of cases) {
+    html = markup;
+    const file = await fixture(t, { ...journey, steps, after: before });
+    assert.deepEqual(
+      await checkApp(origin, file),
+      observed(count, "unverified"),
+      markup,
+    );
+  }
+});
+
+test("journeys block mismatched destinations and server submissions", async (t) => {
+  const seen: string[] = [];
+  const other = await serve(t, (_, res) => {
+    seen.push("other");
+    res.end();
+  });
+  let html = "";
+  const origin = await serve(t, (req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(`<h1>Reading list</h1>${html}`);
+  });
+  for (const attrs of [
+    `href="${other}/details"`,
+    `href="/private"`,
+    `href="/details" onclick="this.href='/private'"`,
+    `href="/details" onclick="history.pushState({},'', '/private');return false"`,
+  ]) {
+    html = `<a ${attrs}>Details</a>`;
+    const file = await fixture(t, { ...journey, steps: [link], after: before });
+    assert.deepEqual(await checkApp(origin, file), observed(0, "unverified"));
+  }
+  for (const method of ["post", "get"]) {
+    html = `<form method="${method}" action="/private"><button>Save for later</button></form>`;
+    const file = await fixture(t, { ...journey, after: before });
+    assert.equal((await checkApp(origin, file)).outcome, "unverified");
+    html = `<form method="${method}" action="/private"><input aria-label="Title"></form>`;
+    const keyboard = await fixture(t, {
+      ...journey,
+      steps: [fill, press(textbox, "Enter")],
+      after: before,
+    });
+    assert.deepEqual(
+      await checkApp(origin, keyboard),
+      observed(1, "unverified"),
+    );
+  }
+  assert.deepEqual(seen, Array(8).fill("GET /"));
+});
+
+test("open shadow forms require a local submit handler", async (t) => {
+  const seen: string[] = [];
+  const origin = await serve(t, (req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { "content-type": "text/html" }).end(`
+      <h1>Reading list</h1><div></div><script>
+      const root = document.querySelector('div').attachShadow({mode:'open'});
+      root.innerHTML = '<form action="/private" method="post"><button>Save for later</button></form>';
+      if (location.pathname === '/local') root.querySelector('form').onsubmit = event => {
+        event.preventDefault();
+        document.querySelector('h1').textContent = 'Saved for later';
+      };
+      </script>`);
+  });
+  const blocked = await fixture(t, { ...journey, after: before });
+  assert.deepEqual(await checkApp(origin, blocked), observed(0, "unverified"));
+  const local = await fixture(t, { ...journey, path: "/local" });
+  assert.deepEqual(await checkApp(origin, local), observed(1));
+  assert.deepEqual(seen, ["GET /", "GET /local"]);
+});
+
+for (const [name, markup, step] of [
+  [
+    "mousedown cannot make a button ambiguous before delivery",
+    `<button onmousedown="this.after(this.cloneNode(true))" onclick="this.nextSibling.remove()">Save for later</button>`,
+    button,
+  ],
+  [
+    "Tab cannot count blur to the body as focus movement",
+    `<input autofocus aria-label="Title" onkeydown="event.preventDefault();this.blur()">`,
+    press(textbox, "Tab"),
+  ],
+  [
+    "Space cannot credit a shadow input's key to the button host",
+    `<div role="button" aria-label="Save for later"></div><script>
+    const root = document.querySelector('div').attachShadow({mode:'open'});
+    root.innerHTML = '<input>';root.firstChild.focus()</script>`,
+    press(activate, "Space"),
+  ],
+] as const) {
+  test(name, async (t) => {
+    const origin = await serve(t, (_, res) =>
+      res
+        .writeHead(200, { "content-type": "text/html" })
+        .end(`<h1>Reading list</h1>${markup}`),
+    );
+    const file = await fixture(t, { ...journey, steps: [step], after: before });
+    assert.deepEqual(await checkApp(origin, file), observed(0, "unverified"));
+  });
+}
+
+test("focus cannot make a textbox ambiguous before insertion", async (t) => {
+  const origin = await serve(t, (_, res) =>
+    res.writeHead(200, { "content-type": "text/html" }).end(`
+      <h1>Reading list</h1><input aria-label="Title"
+      onfocus="this.after(this.cloneNode())" oninput="this.nextSibling.remove()">`),
+  );
+  const file = await fixture(t, { ...journey, steps: [fill], after: before });
+  assert.deepEqual(await checkApp(origin, file), observed(0, "unverified"));
+});
+
+test("stopping beforeinput cannot hide password insertion", async (t) => {
+  const seen: string[] = [];
+  const origin = await serve(t, (req, res) => {
+    seen.push(req.url!);
+    res.writeHead(200, { "content-type": "text/html" }).end(`
+      <h1>Reading list</h1><input aria-label="Title"
+      onbeforeinput="this.type='password';event.stopPropagation()"
+      oninput="if(this.type==='password' && this.value==='Paper Moon') fetch('/received');this.type='text'">`);
+  });
+  const file = await fixture(t, { ...journey, steps: [fill], after: before });
+  const result = await checkApp(origin, file);
+  assert.deepEqual(seen, ["/"]);
+  assert.deepEqual(result, observed(0, "unverified"));
+});
+
+test("a change to password before insertion cannot receive the sample", async (t) => {
+  const seen: string[] = [];
+  const origin = await serve(t, (req, res) => {
+    seen.push(req.url!);
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(
+        `<h1>Reading list</h1><input aria-label="Title" onbeforeinput="this.type='password'" oninput="fetch('/received')">`,
+      );
+  });
+  const file = await fixture(t, { ...journey, steps: [fill], after: before });
+  assert.deepEqual(await checkApp(origin, file), observed(0, "unverified"));
+  assert.deepEqual(seen, ["/"]);
+});
+
+test("both versions preserve a delivered button click across document navigation", async (t) => {
+  let markup = `<button onclick="location.assign('/end')">Save for later</button>`;
+  const origin = await serve(t, (req, res) => {
+    res
+      .writeHead(200, { "content-type": "text/html" })
+      .end(
+        req.url === "/end"
+          ? "<h1>Saved for later</h1>"
+          : `<h1>Reading list</h1>${markup}`,
+      );
+  });
+  assert.deepEqual(await checkApp(origin, await fixture(t)), pass);
+  const file = await fixture(t, journey);
+  assert.deepEqual(await checkApp(origin, file), observed(1));
+  markup = `<a role="button" href="/end">Save for later</a>`;
+  assert.deepEqual(await checkApp(origin, file), observed(1));
+});
+
+test("version 1 waits for an enabled button and clicks its child text", async (t) => {
+  const origin = await serve(t, (_, res) =>
+    res.writeHead(200, { "content-type": "text/html" }).end(`
+      <h1>Reading list</h1><button disabled onclick="if(event.isTrusted && event.target===this.firstChild) this.previousSibling.textContent='Saved for later'"><span>Save for later</span></button>
+      <script>setTimeout(() => document.querySelector('button').disabled = false, 500)</script>`),
+  );
+  assert.deepEqual(await checkApp(origin, await fixture(t)), pass);
+});
 
 test("honors UTF-8 accessible names in a separate document", async (t) => {
   const origin = await serve(t, (req, res) =>
