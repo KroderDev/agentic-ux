@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0](https://github.com/KroderDev/agentic-ux/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* evaluate withheld cancellation checks from run evidence ([#30](https://github.com/KroderDev/agentic-ux/issues/30)) ([e8a3cfa](https://github.com/KroderDev/agentic-ux/commit/e8a3cfaced2496fd2c5f85c6d888e9e57e90dbeb))
+* restrict tester decisions and enforce per-session budgets ([#27](https://github.com/KroderDev/agentic-ux/issues/27)) ([a44651d](https://github.com/KroderDev/agentic-ux/commit/a44651d3905748a2e0be2bd83626767c360f8f11))
+* run a bounded local cancellation pilot across two model settings ([#31](https://github.com/KroderDev/agentic-ux/issues/31)) ([07c6b6f](https://github.com/KroderDev/agentic-ux/commit/07c6b6f9dfc60295c39afde58222d7df89fd24e3))
+* verify five reference scenarios with paired browser controls ([#32](https://github.com/KroderDev/agentic-ux/issues/32)) ([062b745](https://github.com/KroderDev/agentic-ux/commit/062b7459b9d7a214ed765f531e55ea1f8a67c1a6))
+
 ## [0.2.0](https://github.com/KroderDev/agentic-ux/compare/v0.1.0...v0.2.0) (2026-12-27)
 
 
