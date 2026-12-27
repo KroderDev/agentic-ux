@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { open } from "node:fs/promises";
 import { get, type IncomingMessage } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   chromium,
   errors,
@@ -346,9 +347,9 @@ async function activate(
 ) {
   const keyboard = step.action === "press";
   const binding = `click_${randomUUID()}`;
-  let delivered = false;
+  const delivered = Promise.withResolvers<boolean>();
   await page.exposeBinding(binding, ({ frame }) => {
-    if (frame === page.mainFrame()) delivered = true;
+    if (frame === page.mainFrame()) delivered.resolve(true);
   });
   await element.evaluate(
     (node, { key, keyboard, destination }) => {
@@ -401,43 +402,44 @@ async function activate(
       ),
     keyboard ? page.keyboard.press("Enter") : page.mouse.up(),
   ]);
-  if (!delivered || (destination && page.url() !== destination))
+  await requireReceipt(delivered.promise);
+  if (destination && page.url() !== destination) throw new Error();
+}
+
+async function requireReceipt(receipt: Promise<boolean>) {
+  if (!(await Promise.race([receipt, delay(1500, false, { ref: false })])))
     throw new Error();
 }
 
 async function observeForms(page: Page, element?: Control) {
   const key = `submit_${randomUUID()}`;
-  let submitted = false;
-  await page.exposeBinding(key, () => {
-    submitted = true;
+  const departed = Promise.withResolvers<boolean>();
+  await page.exposeBinding(key, ({ frame }, local) => {
+    if (frame === page.mainFrame()) departed.resolve(local === true);
   });
-  const events = await page.evaluateHandle(
+  const check = await page.evaluateHandle(
     ({ key, element }) => {
       const events: SubmitEvent[] = [];
       const notify = Reflect.get(window, key);
       const observe = (event: Event) => {
-        if (event instanceof SubmitEvent) {
-          events.push(event);
-          void notify();
-        }
+        if (event instanceof SubmitEvent) events.push(event);
       };
       document.addEventListener("submit", observe, true);
       const root = element?.getRootNode();
       if (root instanceof ShadowRoot)
         root.addEventListener("submit", observe, true);
-      return events;
+      const local = () => events.every((event) => event.defaultPrevented);
+      window.addEventListener("beforeunload", () => void notify(local()), {
+        once: true,
+      });
+      return local;
     },
     { key, element },
   );
-  return async () => {
-    if (
-      submitted &&
-      !(await events.evaluate((list) =>
-        list.every((event) => event.defaultPrevented),
-      ))
-    )
-      throw new Error();
-  };
+  return () =>
+    requireReceipt(
+      check.evaluate((local) => local()).catch(() => departed.promise),
+    );
 }
 
 async function perform(
