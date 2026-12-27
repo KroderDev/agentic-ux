@@ -6,14 +6,26 @@ After [checkout setup](../README.md#verify-changes), run:
 node --test --test-concurrency=1 tests/llama.test.ts tests/pilot.test.ts tests/report.test.ts tests/comparison.test.ts
 ```
 
-This generates a temporary synthetic suite, exercises twelve independent Chromium sessions per batch and checks both local APIs with loopback stubs including redirects, bad replies, usage and size limits. CI needs no model or credentials. To keep mock evidence for a reviewed local suite, use a **new** output directory under an existing private parent:
+This generates a temporary synthetic suite, exercises independent Chromium sessions and checks both local APIs with loopback stubs including redirects, bad replies, usage and size limits. CI needs no model or credentials. To keep mock evidence for a reviewed local suite, use a **new** output directory under an existing private parent:
 
 ```sh
 parent=$(mktemp -d)
 node src/pilot.ts mock ../ux-test-suite "$parent/mock"
+node src/pilot.ts mock ../ux-test-suite "$parent/smoke" order-cancellation-smoke
 ```
 
-All modes require the `order-cancellation` plan in declaration order: `cancel-order`, novice, experienced and exploratory shoppers (`novice-shopper`, `experienced-shopper`, `exploratory-shopper`), `baseline` then `comparison`, repetitions 1 and 2 per slot, 20 steps and 180 seconds. The command checks all slots before creating output. It uses the same validated snapshot for the plan and [tester briefs](tester.md). Review the actual prose for synthetic data and withheld information; IDs and schemas cannot enforce this.
+The optional final argument selects one reviewed `cancel-order` experiment from ux-test-suite v0.6. The default remains `order-cancellation`. Expand each row in shopper, slot and repetition order:
+
+| Experiment | Shoppers (each ID ends in `-shopper`) | Slots | Repetitions | Steps / seconds per run | Runs |
+| --- | --- | --- | --- | --- | --- |
+| `order-cancellation` | novice, experienced, exploratory | baseline, comparison | 1, 2 | 20 / 180 | 12 |
+| `order-cancellation-smoke` | novice | baseline | 1 | 10 / 90 | 1 |
+| `order-cancellation-model-comparison` | novice | baseline, comparison | 1, 2 | 20 / 180 | 4 |
+| `order-cancellation-persona-comparison` | novice, experienced | baseline | 1, 2 | 20 / 180 | 4 |
+
+Smoke is mock only. Never pool it with comparison data. The command checks all slots before creating output. It uses the same validated snapshot for the plan and [tester briefs](tester.md). Review the actual prose for synthetic data and withheld information; IDs and schemas cannot enforce this.
+
+Start each signed-in shopper on Your orders with UX-1042 and UX-1043 both Pending. Record the fixture revision separately and hold the shop, browser, harness and evaluation conditions fixed. Match repetition 1 with 1 and 2 with 2, recording seeds if supported. Keep baseline fixed across comparisons. Only the brief varies in the persona plan. Both local slots use one artifact at different temperatures, so report a **configuration comparison** rather than a model effect. Mock slots use the same script. See [ADR 0021](adr/0021-cancellation-plans.md).
 
 ## Opt in to local inference
 

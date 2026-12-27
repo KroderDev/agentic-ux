@@ -2,16 +2,11 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createBrowserAdapter } from "./browser.ts";
+import { reviewedPlan, smoke } from "./cancellation.ts";
 import { localSlots } from "./llama.ts";
 import { startShop } from "./shop.ts";
 import { loadSuite } from "./suite.ts";
 import { type Provider, runTester } from "./tester.ts";
-
-const personas = [
-  "novice-shopper",
-  "experienced-shopper",
-  "exploratory-shopper",
-];
 
 function mock(): Provider {
   return async ({ history }) => ({
@@ -21,9 +16,10 @@ function mock(): Provider {
 }
 
 export async function runPilot(args: string[], env: NodeJS.ProcessEnv) {
-  const [mode, root, output] = args;
+  const [mode, root, output, id] = args;
   if (
-    args.length !== 3 ||
+    args.length > 4 ||
+    (id === smoke && mode !== "mock") ||
     !root ||
     !output ||
     (mode !== "llama" && mode !== "ollama" && mode !== "mock")
@@ -31,21 +27,10 @@ export async function runPilot(args: string[], env: NodeJS.ProcessEnv) {
     throw Error("Invalid arguments");
   const slots = mode === "mock" ? undefined : localSlots(env, mode);
   const suite = loadSuite(root);
-  const plan = suite.plan("order-cancellation");
-  if (plan.runs.length !== 12) throw Error("Unsupported matrix");
-  const schedule = plan.runs.map((run, index) => {
-    const model = index % 4 < 2 ? "baseline" : "comparison";
-    if (
-      run.scenario_id !== "cancel-order" ||
-      run.persona_id !== personas[Math.floor(index / 4)] ||
-      run.model !== model ||
-      run.repetition !== (index % 2) + 1 ||
-      run.budget.max_steps !== 20 ||
-      run.budget.timeout_seconds !== 180
-    )
-      throw Error("Unsupported matrix");
+  const plan = reviewedPlan(suite, id);
+  const schedule = plan.runs.map((run) => {
     const brief = suite.brief(run.scenario_id, run.persona_id);
-    const slot = slots?.[model] ?? {
+    const slot = slots?.[run.model] ?? {
       revision: "mock-v1",
       configuration: "mock-v1",
       temperature: null,

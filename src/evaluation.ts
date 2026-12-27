@@ -88,6 +88,11 @@ function blockerOf(value: State | null | undefined) {
   return value && "blocker" in value ? value.blocker : undefined;
 }
 
+function bothPending(value: State | null | undefined) {
+  const orders = orderState(value);
+  return orders?.target === "pending" && orders.other === "pending";
+}
+
 function evaluate(
   run: Run,
   digest: string | undefined,
@@ -154,22 +159,26 @@ function evaluate(
   if (blockerOf(final?.state) === "sign-in-required")
     return result("blocked", [], "Observed sign-in requirement");
   const orders = orderState(final?.state);
-  const initial = orderState(captures[0]?.state);
-  if (!final || !orders || !initial)
+  if (!final || !orders || !bothPending(captures[0]?.state))
     return result(
       "unverified",
       [],
-      "Both order identities and statuses are required",
+      "Both orders must start pending and have visible final statuses",
     );
   if (
     orders.target === "cancelled" &&
-    (initial.target !== "pending" ||
-      !captures.some(({ action }) => action === "cancel-target"))
+    orders.other === "pending" &&
+    (!captures.some(({ action }) => action === "cancel-target") ||
+      captures.some(
+        ({ action }, index) =>
+          action === "cancel-target" &&
+          !bothPending(captures[index - 1]?.state),
+      ))
   )
     return result(
       "unverified",
       [],
-      "No observed cancellation from a pending target",
+      "Cancellation requires both orders to be pending before the action",
     );
 
   const observation_id = final.id;

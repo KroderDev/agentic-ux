@@ -7,6 +7,7 @@ import {
   closeSync,
 } from "node:fs";
 import { resolve } from "node:path";
+import { smoke } from "./cancellation.ts";
 import { validateReport } from "./report.ts";
 import type { observeLayout } from "./layout.ts";
 import type { observeKeyboard } from "./keyboard.ts";
@@ -292,6 +293,8 @@ function compare(base: ReturnType<typeof load>, next: ReturnType<typeof load>) {
   assert.equal(base.conditions, next.conditions);
   assert.equal(base.fixture, next.fixture);
   assert.equal(base.report.suite_revision, next.report.suite_revision);
+  assert.equal(base.report.experiment_id, next.report.experiment_id);
+  assert.notEqual(base.report.experiment_id, smoke);
   assert.equal(base.report.provider, next.report.provider);
   const regressions = [],
     unavailable = [];

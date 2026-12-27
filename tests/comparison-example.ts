@@ -23,7 +23,7 @@ export function example(
       duration_ms: 100,
       step_count: 1,
       outcome,
-      stop: "finish",
+      stop: outcome === "infrastructure_failure" ? "provider-error" : "finish",
       evidence_refs: [`${run_id}-initial`, `${run_id}-step-1`],
     };
   });
