@@ -1,8 +1,22 @@
 # agentic-ux
 
-Validate a local UX suite, list its IDs and plan an experiment offline. These commands do not execute runs, launch a browser, contact a model or require credentials.
+Plan UX experiments, run isolated Chromium sessions against the synthetic shop and review the evidence offline. The installed CLI also checks an authorized local app and compares measured provider usage across saved batches.
 
-## Try it locally
+## Run one experiment
+
+Use Node.js 24 and an empty POSIX project. Download `agentic-ux-0.7.0.tgz` and `SHA256SUMS` from the [GitHub release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.7.0). Check the archive before installing it. Set `SUITE` to a trusted checkout of [ux-test-suite](https://github.com/KroderDev/ux-test-suite) outside the project.
+
+```sh
+sha256sum --check --strict SHA256SUMS &&
+  npm init -y &&
+  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.7.0.tgz &&
+  ./node_modules/.bin/playwright install --only-shell chromium &&
+  ./node_modules/.bin/agentic-ux run "$SUITE" order-cancellation-smoke mock ./first-run
+```
+
+Open `first-run/report/report.html` locally. Look for a verified pass and a `finish` stop in the single planned slot. Keep `first-run` private and use a new directory for each run. The mock checks the workflow without model credentials. See the [CLI guide](https://github.com/KroderDev/agentic-ux/blob/v0.7.0/docs/cli.md) for installation requirements, exit codes, the larger plans, local providers, offline replay and app checks.
+
+## Build from source
 
 Use Node.js 24 with npm and a POSIX shell. Enable Corepack if needed (`corepack enable pnpm`). From the repository root, check that `pnpm --version` reports the `packageManager` pin, `11.25.0`.
 
@@ -79,10 +93,10 @@ Run `node src/keyboard.ts` for [keyboard and accessible name checks](docs/keyboa
 
 ## Verify changes
 
-Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
+Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The installed `run` and `app` commands use Chromium. Planning and offline review work without the browser binary.
 
 - `pnpm check` runs strict TypeScript checks, Prettier and all tests, including [browser isolation](docs/adr/0005-isolated-browser.md) against synthetic loopback servers.
 - `pnpm test:coverage` writes `coverage/lcov.info` and enforces 95% line, 90% branch and 90% function coverage for `src/`.
-- `pnpm smoke` builds and packs the CLI, extracts it with `tar` outside the checkout, installs production dependencies offline from the pnpm store and links the package locally. It checks the installed help, version, synthetic plan, schema inventory and checksums.
+- `pnpm smoke` builds and packs the CLI and exercises it outside the checkout. It checks the package contents, browser setup, synthetic run and offline review.
 
 See [Contributing](CONTRIBUTING.md) and [Automation](docs/automation.md) for review and release checks.

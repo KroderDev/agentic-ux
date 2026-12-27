@@ -1,14 +1,64 @@
 #!/usr/bin/env node
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { reviewedPlan, smoke } from "./cancellation.ts";
+import { writeHtml } from "./html.ts";
+import { localSlots } from "./llama.ts";
+import { providerMatrix } from "./matrix.ts";
+import { boundedSuite, writeReport } from "./report.ts";
 import { loadSuite } from "./suite.ts";
 
-function main(args: string[]) {
+function report(root: string, id: string, batch: string, target: string) {
+  writeReport([root, batch, target, id]);
+  const json = resolve(target, "report.json");
+  writeHtml(json, resolve(target, "report.html"));
+  return json;
+}
+
+async function run([, root, id, mode, target]: string[]) {
+  if (mode !== "mock" && mode !== "llama" && mode !== "ollama") return usage();
+  const output = resolve(target);
+  const batch = join(output, "batch");
+  if (realpathSync.native(dirname(output)) !== dirname(output)) throw Error();
+  reviewedPlan(boundedSuite(root, output), id);
+  if (mode !== "mock") {
+    if (id === smoke) throw Error();
+    localSlots(process.env, mode);
+  }
+  const { runPilot } = await import("./pilot.ts");
+  mkdirSync(output, { mode: 0o700 });
+  await runPilot([mode, root, batch, id], process.env);
+  const json = report(root, id, batch, join(output, "report"));
+  const { slots }: { slots: { stop: string }[] } = JSON.parse(
+    readFileSync(json, "utf8"),
+  );
+  const stops = slots.map((slot) => slot.stop);
+  if (stops.includes("browser-error")) {
+    console.error(
+      "Browser failed. Check playwright install --only-shell chromium.",
+    );
+    process.exitCode = 1;
+  } else if (
+    stops.some((stop) =>
+      ["provider-error", "invalid-response", "invalid-usage"].includes(stop),
+    )
+  )
+    throw Error();
+}
+
+async function main(args: string[]) {
   const option = args.length > 1 ? undefined : (args[0] ?? "--help");
   if (option === "--help" || option === "-h") {
     console.log(`Usage: agentic-ux [option]
        agentic-ux validate <suite-dir>
        agentic-ux list <suite-dir>
        agentic-ux plan <suite-dir> <experiment-id>
+       agentic-ux run <suite> <experiment> <mock|llama|ollama> <new-directory>
+       agentic-ux replay <suite> <experiment> <batch> <new-report-directory>
+       agentic-ux html <report.json> <new.html> [second.json]
+       agentic-ux matrix <suite> <experiment> <batch1> <batch2> [more...]
+       agentic-ux app <origin> <config-json>
 
   -h, --help     Show this help
   -v, --version  Show the package version`);
@@ -27,10 +77,42 @@ function main(args: string[]) {
       console.error((error as Error).message);
       process.exitCode = 1;
     }
+  } else if (args.includes("")) {
+    usage();
+  } else if (args[0] === "app" && args.length === 3) {
+    const { checkApp } = await import("./app.ts");
+    try {
+      const path = resolve(args[2]);
+      if (realpathSync.native(path) !== path) throw Error();
+      const result = await checkApp(args[1], path);
+      console.log(JSON.stringify(result));
+      if (result.outcome !== "pass") process.exitCode = 1;
+    } catch {
+      console.error("Invalid app input");
+      process.exitCode = 2;
+    }
+  } else if (args[0] === "matrix" && args.length >= 5 && args.length <= 35) {
+    console.log(JSON.stringify(providerMatrix(args.slice(1))));
+  } else if (args[0] === "html" && [3, 4].includes(args.length)) {
+    writeHtml(args[1], args[2], args[3]);
+  } else if (args[0] === "replay" && args.length === 5) {
+    report(args[1], args[2], args[3], args[4]);
+  } else if (args[0] === "run" && args.length === 5) {
+    await run(args);
   } else {
-    console.error("Invalid arguments. Try agentic-ux --help.");
-    process.exitCode = 2;
+    usage();
   }
 }
 
-main(process.argv.slice(2));
+function usage() {
+  console.error("Invalid arguments. Try agentic-ux --help.");
+  process.exitCode = 2;
+}
+
+main(process.argv.slice(2)).catch(() => {
+  const command = process.argv[2];
+  const name =
+    command === "html" ? "HTML" : command[0].toUpperCase() + command.slice(1);
+  console.error(`${name} failed`);
+  process.exitCode = 1;
+});
