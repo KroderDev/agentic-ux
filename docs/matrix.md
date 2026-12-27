@@ -18,13 +18,13 @@ const result = providerMatrix([suite, "order-cancellation", first, second]);
 
 Choose one experiment: `order-cancellation`, `order-cancellation-model-comparison` or `order-cancellation-persona-comparison`. Smoke is excluded. Each `run-*/run.json` must match the same suite revision and reviewed position, including the 20-step, 180-second budget. Replay evaluates the saved evidence again. Unknown assertion digests yield unverified outcomes even for error stops. A batch can omit positions but cannot repeat them. Attempt UUIDs must be unique across all inputs, including copies.
 
-Each batch declares one provider and revision through the pilot settings. Local revisions are 40 or 64 lowercase hex digits. Each observed local model slot has one temperature (0–2, up to three decimal places), distinct across slots. Mock uses `mock-v1` and no temperature. Across batches, providers, revisions and settings may differ. Verify the declared weights, server, harness, fixture and environment independently. Files cannot authenticate those claims or detect rewritten identities. Keep inputs stationary during replay.
+Each batch declares one provider, instruction revision and model revision. Local model revisions are 40 or 64 lowercase hex digits. Each observed local model slot has one temperature (0–2, up to three decimal places), distinct across slots. Mock uses `mock-v1` and no temperature. Across batches, providers, revisions and settings may differ. Verify the declared weights, server, harness, fixture and environment independently. Files cannot authenticate those claims or detect rewritten identities. Keep inputs stationary during replay.
 
 Arguments are limited to 4096 characters each. Report file checks apply: no symlink components, at most 128 files per suite input directory, at most one attempt directory per planned position, and regular input files up to 65536 bytes each. Attempt durations must be whole milliseconds from 0 to 360000; the extra timeout interval allows for teardown. Invalid inputs reject the entire comparison.
 
 ## Reading version 1
 
-`experiment_id` and `suite_revision` identify the plan. `groups` pools personas and repetitions by `provider` (`llama`, `ollama`, `mock`), `model_revision`, `model` (slot) and `configuration`. A missing repetition inherits its slot's setting from the same batch. A wholly absent local slot has null configuration; another batch cannot fill that gap.
+`experiment_id` and `suite_revision` identify the plan. `groups` pools personas and repetitions by `provider`, `model_revision`, `model` (slot) and `configuration`. Original batches retain `llama`, `ollama` and `mock`; opt-in batches use `llama-v2` or `ollama-v2` and carry the `-v2-t<temperature>` setting. Instruction revisions stay separate even if the model digest and temperature match. A missing repetition inherits its slot's setting from the same batch. A wholly absent local slot has null configuration and keeps the batch's provider label; another batch cannot fill that gap.
 
 - `outcomes` partitions `planned`, including absent runs. `stops` counts observed tester stops. `friction` counts tester `blocked` stops independently of evaluated blockers. `missing_observations` includes absences and incomplete captures.
 - `attempt_duration_ms` covers every attempted position, including infrastructure failures. This measures elapsed time around the whole session including browser work and cleanup. The pilot records no model-only latency.
@@ -41,11 +41,11 @@ Provider errors and invalid usage require enough budget after the recorded charg
 
 Replaying the two [local pilot](pilot.md) batches with the same Qwen artifact and `order-cancellation` plan yielded these totals. All four groups had six complete attempts, six evaluated passes and six tester `blocked` stops. The latter two counts overlap.
 
-| Provider | Slot | Total session time (ms) | Input tokens | Output tokens |
-| --- | --- | ---: | ---: | ---: |
-| llama.cpp | baseline | 23919 | 2602 | 78 |
-| llama.cpp | comparison | 31192 | 3557 | 103 |
-| Ollama | baseline | 37416 | 2602 | 78 |
-| Ollama | comparison | 40398 | 2840 | 95 |
+| Provider  | Slot       | Total session time (ms) | Input tokens | Output tokens |
+| --------- | ---------- | ----------------------: | -----------: | ------------: |
+| llama.cpp | baseline   |                   23919 |         2602 |            78 |
+| llama.cpp | comparison |                   31192 |         3557 |           103 |
+| Ollama    | baseline   |                   37416 |         2602 |            78 |
+| Ollama    | comparison |                   40398 |         2840 |            95 |
 
 The recordings came from separate sessions with different serving configurations and reload counts. Time includes browser and setup work. These totals cannot isolate provider speed or model quality.

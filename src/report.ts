@@ -13,6 +13,18 @@ import { loadSuite } from "./suite.ts";
 
 type Suite = ReturnType<typeof loadSuite>;
 
+const localProviders = ["llama", "ollama", "llama-v2", "ollama-v2"] as const;
+type LocalProvider = (typeof localProviders)[number];
+type ProviderLabel = "mock" | LocalProvider;
+
+export function localConfiguration(
+  provider: LocalProvider,
+  temperature: number,
+) {
+  const prefix = provider.endsWith("-v2") ? provider : `${provider}-v1`;
+  return `${prefix}-t${temperature}`;
+}
+
 function directory(path: string) {
   let current = parse(resolve(path)).root;
   for (const part of resolve(path).slice(current.length).split(sep)) {
@@ -100,7 +112,7 @@ export function replayBatch(
     evidence_refs: [],
   }));
   let revision: string | undefined;
-  let provider: string | undefined;
+  let provider: ProviderLabel | undefined;
   const temperatures = new Map<string, number>();
   for (const name of entries(batch, slots.length)) {
     if (!/^run-[a-zA-Z0-9_-]+$/.test(name)) throw Error("Unexpected entry");
@@ -141,18 +153,22 @@ export function replayBatch(
       if (temperature !== null || configuration !== revision)
         throw Error("Invalid mock settings");
     } else {
-      provider ??=
-        configuration === `ollama-v1-t${temperature}` ? "ollama" : "llama";
       if (
         !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision) ||
         !Number.isFinite(temperature) ||
         temperature < 0 ||
         temperature > 2 ||
-        configuration !== `${provider}-v1-t${temperature}` ||
         (temperatures.has(slot.model) &&
           temperatures.get(slot.model) !== temperature)
       )
         throw Error("Invalid settings");
+      const label = localProviders.find(
+        (candidate) =>
+          configuration === localConfiguration(candidate, temperature),
+      );
+      if (!label || (provider !== undefined && provider !== label))
+        throw Error("Invalid settings");
+      provider = label;
       temperatures.set(slot.model, temperature);
       if (new Set(temperatures.values()).size !== temperatures.size)
         throw Error("Identical settings");
@@ -184,7 +200,7 @@ export function replayBatch(
 function summarize(
   { experiment_id, suite_revision }: ReturnType<typeof expectedPlan>,
   slots: Slot[],
-  provider?: string,
+  provider?: ProviderLabel,
 ) {
   const groups = [];
   for (const members of Map.groupBy(
@@ -256,7 +272,8 @@ export function validateReport(value: unknown) {
   const plan = expectedPlan(experiment_id, suite_revision);
   if (
     (provider !== undefined &&
-      !["mock", "llama", "ollama"].includes(provider)) ||
+      provider !== "mock" &&
+      !localProviders.includes(provider)) ||
     (experiment_id === smoke &&
       provider !== undefined &&
       provider !== "mock") ||

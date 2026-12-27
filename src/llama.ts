@@ -1,7 +1,9 @@
 import type { Provider } from "./tester.ts";
 
-const instruction =
-  "Act as the shopper described in the JSON data. Choose one action. State: target = UX-1042, other = UX-1043, blocker = unavailable view. Actions: cancel-target (press Cancel on a pending target), reload (refresh page), blocked (cannot proceed), finish (done).";
+const instructions = {
+  v1: "Act as the shopper described in the JSON data. Choose one action. State: target = UX-1042, other = UX-1043, blocker = unavailable view. Actions: cancel-target (press Cancel on a pending target), reload (refresh page), blocked (cannot proceed), finish (done).",
+  v2: "Act as the shopper in the JSON. Choose one action from the current visible state and the objective. The target is UX-1042; other is a separate order, UX-1043. A blocker means the view is unavailable. For either order, pending means not yet cancelled; cancelled means already cancelled. Choose finish if the goal is already met, even if a previous control is gone. Choose blocked only if the goal is unmet and you cannot proceed. Use cancel-target to press Cancel on a pending target, or reload to refresh the page.",
+};
 const actionSchema = (pending: boolean) => ({
   type: "object",
   properties: {
@@ -40,6 +42,7 @@ function provider(
   origin: string,
   model: string,
   temperature: number,
+  instruction: string,
 ): Provider {
   const native = mode === "ollama";
   const path = native ? "/api/chat" : "/v1/chat/completions";
@@ -135,6 +138,7 @@ export function localSlots(env: NodeJS.ProcessEnv, mode: Mode = "llama") {
   const origin = env.PILOT_ORIGIN;
   const model = env.PILOT_MODEL;
   const revision = env.PILOT_REVISION;
+  const version = env.PILOT_INSTRUCTIONS ?? "v1";
   const port = origin?.match(/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/)?.[1];
   if (
     !origin ||
@@ -144,7 +148,8 @@ export function localSlots(env: NodeJS.ProcessEnv, mode: Mode = "llama") {
     !/^[a-zA-Z0-9_-]{1,64}$/.test(model) ||
     (mode === "ollama" && /cloud/i.test(model)) ||
     !revision ||
-    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision) ||
+    (version !== "v1" && version !== "v2")
   )
     throw Error("Invalid local settings");
   function temperature(value?: string) {
@@ -158,8 +163,9 @@ export function localSlots(env: NodeJS.ProcessEnv, mode: Mode = "llama") {
   const slot = (temperature: number) => ({
     revision,
     temperature,
-    configuration: `${mode}-v1-t${temperature}`,
-    provider: () => provider(mode, origin, model, temperature),
+    configuration: `${mode}-${version}-t${temperature}`,
+    provider: () =>
+      provider(mode, origin, model, temperature, instructions[version]),
   });
   return { baseline: slot(baseline), comparison: slot(comparison) };
 }
