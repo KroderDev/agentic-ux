@@ -57,6 +57,8 @@ Generate [offline evidence reports](docs/reports.md) from an existing pilot batc
 
 Run `node src/compare.ts baseline.json candidate.json` for an [offline regression comparison and CI example](docs/comparison.md). Repeated new probe failures gate; pilot success changes are advisory.
 
+Use [offline calibration](docs/calibration.md) to replay benchmark scores from independent captures and measure precision, recall, false alarms, evidence coverage and repeatability. Human agreement and cost require additional review data.
+
 ## Browser diagnostics
 
 Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
