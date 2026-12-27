@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/KroderDev/agentic-ux/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* calibrate findings against repeated browser controls ([#39](https://github.com/KroderDev/agentic-ux/issues/39)) ([8b22b37](https://github.com/KroderDev/agentic-ux/commit/8b22b37c66c6a0ddc4a65dd96fc49cdb0e87aac3))
+* distribute standalone UX execution and review skills ([#40](https://github.com/KroderDev/agentic-ux/issues/40)) ([49068d0](https://github.com/KroderDev/agentic-ux/commit/49068d01170de7bd25a8ce6ba314e95f2b3d2568))
+* gate regressions on repeated browser observations ([#37](https://github.com/KroderDev/agentic-ux/issues/37)) ([0b3db8c](https://github.com/KroderDev/agentic-ux/commit/0b3db8c5443cccb55d586d642deb09a1a9d78b82))
+
 ## [0.4.0](https://github.com/KroderDev/agentic-ux/compare/v0.3.0...v0.4.0) (2026-12-27)
 
 
