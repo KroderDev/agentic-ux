@@ -59,6 +59,8 @@ Generate [offline evidence reports](docs/reports.md) from an existing pilot batc
 
 Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
 
+Run `node src/keyboard.ts` for [keyboard and accessible name checks](docs/keyboard.md). The probe follows focus with Tab and Shift+Tab and verifies activation with Enter. The report distinguishes violations, inconclusive observations and unavailable checks.
+
 ## Verify changes
 
 Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
