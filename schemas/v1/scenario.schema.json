@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:agentic-ux:v1:scenario",
+  "definitions": { "text": { "type": "string", "pattern": "\\S" } },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["front_matter", "title", "sections"],
+  "properties": {
+    "front_matter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "id"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+      }
+    },
+    "title": { "$ref": "#/definitions/text" },
+    "sections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Objective",
+        "Starting point",
+        "Preconditions",
+        "Constraints"
+      ],
+      "properties": {
+        "Objective": { "$ref": "#/definitions/text" },
+        "Starting point": { "$ref": "#/definitions/text" },
+        "Preconditions": { "$ref": "#/definitions/text" },
+        "Constraints": { "$ref": "#/definitions/text" }
+      }
+    }
+  }
+}

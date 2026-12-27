@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:agentic-ux:v1:persona",
+  "definitions": { "text": { "type": "string", "pattern": "\\S" } },
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["front_matter", "title", "sections"],
+  "properties": {
+    "front_matter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "id"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+      }
+    },
+    "title": { "$ref": "#/definitions/text" },
+    "sections": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["Experience", "Expectations", "Behavior"],
+      "properties": {
+        "Experience": { "$ref": "#/definitions/text" },
+        "Expectations": { "$ref": "#/definitions/text" },
+        "Behavior": { "$ref": "#/definitions/text" }
+      }
+    }
+  }
+}

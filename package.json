@@ -7,7 +7,8 @@
     "agentic-ux": "dist/cli.js"
   },
   "files": [
-    "dist/cli.js"
+    "dist/cli.js",
+    "schemas/v1"
   ],
   "packageManager": "pnpm@11.25.0",
   "engines": {
@@ -15,14 +16,16 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "check": "tsc --noEmit && prettier --check src tests package.json tsconfig*.json && pnpm test",
-    "test": "node --test --test-concurrency=2 tests/cli.test.ts",
-    "test:coverage": "mkdir -p coverage && node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/cli.test.ts",
+    "check": "tsc --noEmit && prettier --check src tests schemas package.json tsconfig*.json && pnpm test",
+    "test": "node --test --test-concurrency=2 tests/*.test.ts",
+    "test:coverage": "mkdir -p coverage && node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.ts",
     "smoke": "pnpm build && node tests/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "ajv": "8.20.0",
     "prettier": "3.8.1",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   }
 }
