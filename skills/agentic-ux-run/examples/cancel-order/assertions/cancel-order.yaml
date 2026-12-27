@@ -1,0 +1,10 @@
+version: 1
+scenario_id: cancel-order
+checks:
+  - id: cancelled-target
+    expected: UX-1042 is cancelled after the final observed action.
+  - id: untouched-other
+    expected: UX-1043 remains pending.
+failure: [Observed status differs.]
+blocked: [The order history cannot be reached.]
+evidence: [Ordered projected order statuses.]

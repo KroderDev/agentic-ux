@@ -1,0 +1,7 @@
+version: 1
+id: order-cancellation
+scenario_ids: [cancel-order]
+persona_ids: [novice-shopper, experienced-shopper, exploratory-shopper]
+models: [baseline, comparison]
+repetitions: 2
+budget: { max_steps: 20, timeout_seconds: 180 }

@@ -59,6 +59,10 @@ Run `node src/compare.ts baseline.json candidate.json` for an [offline regressio
 
 Use [offline calibration](docs/calibration.md) to replay benchmark scores from independent captures and measure precision, recall, false alarms, evidence coverage and repeatability. Human agreement and cost require additional review data.
 
+## Coding agent skills
+
+Follow the [installation and review guide](docs/execution-skills.md) to copy either text-only skill into a project. `agentic-ux-run` includes a small synthetic suite for a mock pilot. `agentic-ux-review` checks evidence after reload and explains regression decisions. Both use a trusted engine checkout.
+
 ## Browser diagnostics
 
 Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
