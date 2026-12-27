@@ -15,10 +15,12 @@ node dist/cli.js --version
 
 `agentic-ux` with no arguments, `-h` or `--help` prints usage. `-v` or `--version` prints the version from `package.json`. Both exit with status 0. Unknown or extra arguments exit with status 2 and direct you to help on stderr.
 
+See [v1 contracts](docs/contracts.md) for suite inputs, run results, schema verification and compatibility.
+
 ## Verify changes
 
-- `pnpm check` runs strict TypeScript checks, Prettier and CLI tests.
+- `pnpm check` runs strict TypeScript checks, Prettier and CLI and contract tests.
 - `pnpm test:coverage` writes `coverage/lcov.info` and enforces 95% line, 90% branch and 90% function coverage for `src/`.
-- `pnpm smoke` builds and packs the CLI, installs the tarball offline with npm in a temporary directory outside the checkout, then runs the installed help and version commands.
+- `pnpm smoke` builds and packs the CLI, installs the tarball offline with npm in a temporary directory outside the checkout, then checks the installed help and version commands, schema inventory and checksums.
 
 See [Contributing](CONTRIBUTING.md) and [Automation](docs/automation.md) for review and release checks.

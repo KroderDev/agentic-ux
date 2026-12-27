@@ -6,6 +6,8 @@ Under **Settings → Actions → General**, keep the default workflow permission
 
 Keep `documentation`, `ci`, `dependencies`, `skills`, `cli` and `tests` available as repository labels. The `pull_request_target` labeler reads changed paths and the base repository's `.github/labeler.yml` through GitHub's API. It never checks out the PR or runs PR code. Its only write permission is for pull requests.
 
+In the repository Actions policies, allow `pull_request_target` only for `.github/workflows/labeler.yml`. This lets the labeler apply labels to contributions from forks. Keep the workflow metadata-only and review any change to that path before merging.
+
 ## Checks and coverage
 
 CI runs on PRs, pushes to `main` and manual dispatch. A newer run cancels an older run for the same event and ref. The read-only check job has ten minutes to verify skill checksums, install the frozen lockfile and run the [local checks](../README.md#verify-changes). Node runs at most two test files concurrently.

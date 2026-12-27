@@ -1,0 +1,92 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:agentic-ux:v1:result",
+  "definitions": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "text": { "type": "string", "pattern": "\\S" },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "id", "action", "evidence_ref"],
+      "properties": {
+        "run_id": { "$ref": "#/definitions/id" },
+        "id": { "$ref": "#/definitions/id" },
+        "action": { "$ref": "#/definitions/text" },
+        "evidence_ref": { "$ref": "#/definitions/id" }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check_id", "verdict", "observation_id"],
+      "properties": {
+        "check_id": { "$ref": "#/definitions/id" },
+        "verdict": { "enum": ["pass", "failure"] },
+        "observation_id": { "$ref": "#/definitions/id" }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "run_id",
+    "scenario_id",
+    "suite_revision",
+    "persona_id",
+    "model",
+    "repetition",
+    "duration_ms",
+    "outcome",
+    "observations",
+    "findings"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "run_id": { "$ref": "#/definitions/id" },
+    "scenario_id": { "$ref": "#/definitions/id" },
+    "suite_revision": { "$ref": "#/definitions/text" },
+    "persona_id": { "$ref": "#/definitions/id" },
+    "model": { "$ref": "#/definitions/id" },
+    "repetition": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "outcome": {
+      "enum": [
+        "pass",
+        "failure",
+        "unverified",
+        "blocked",
+        "infrastructure_failure"
+      ]
+    },
+    "observations": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/observation" }
+    },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/finding" }
+    },
+    "evidence_gap": { "$ref": "#/definitions/text" }
+  },
+  "if": { "properties": { "outcome": { "enum": ["pass", "failure"] } } },
+  "then": {
+    "properties": {
+      "observations": { "type": "array", "minItems": 1 },
+      "findings": { "type": "array", "minItems": 1 },
+      "evidence_gap": false
+    }
+  },
+  "else": {
+    "required": ["evidence_gap"],
+    "properties": { "findings": { "type": "array", "maxItems": 0 } }
+  }
+}
