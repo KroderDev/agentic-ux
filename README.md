@@ -41,6 +41,10 @@ Success writes one JSON object to stdout and exits 0. `validate` returns `{"vali
 
 Invalid inputs, unknown experiments and plans exceeding 10,000 runs exit 1 with a suite-relative diagnostic on stderr. See [v1 contracts](docs/contracts.md) for schemas and compatibility.
 
+## Reference shop
+
+The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for testing order cancellation with the isolated browser. The guide describes its controls, fixture lifecycle and local verification commands.
+
 ## Verify changes
 
 Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
