@@ -45,6 +45,8 @@ Invalid inputs, unknown experiments and plans exceeding 10,000 runs exit 1 with 
 
 The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for testing order cancellation with the isolated browser. The guide describes its controls, fixture lifecycle and local verification commands.
 
+After installing Chromium as below, run `node src/scripted.ts` to cancel an order and record both statuses before and after reloading. See the [scripted runner guide](docs/scripted.md) for variants, limits and private evidence. No model keys are required.
+
 ## Verify changes
 
 Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
