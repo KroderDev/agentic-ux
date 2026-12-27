@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0](https://github.com/KroderDev/agentic-ux/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### Features
+
+* check an explicitly authorized local application ([#53](https://github.com/KroderDev/agentic-ux/issues/53)) ([2946990](https://github.com/KroderDev/agentic-ux/commit/2946990a440d6db67b5d42886dffcd7bc4bda7d1))
+* compare provider measurements across compatible batches ([#55](https://github.com/KroderDev/agentic-ux/issues/55)) ([432f164](https://github.com/KroderDev/agentic-ux/commit/432f1642d9cf367f6c482861bd47d3af84f3a1fb))
+* execute and replay four reviewed cancellation plans ([#51](https://github.com/KroderDev/agentic-ux/issues/51)) ([239a9fe](https://github.com/KroderDev/agentic-ux/commit/239a9fef3b5239f9ff9ce1b9b5a932d4e98334e9))
+* explore validated experiment evidence in offline HTML ([#54](https://github.com/KroderDev/agentic-ux/issues/54)) ([5ccdca5](https://github.com/KroderDev/agentic-ux/commit/5ccdca5148ead17879c40cb45fbf7779217eaf8c))
+* run and review experiments through the installed CLI ([#56](https://github.com/KroderDev/agentic-ux/issues/56)) ([ba825c3](https://github.com/KroderDev/agentic-ux/commit/ba825c3adcff2b0eacfc0d0f38560f095585fef0))
+
 ## [0.6.0](https://github.com/KroderDev/agentic-ux/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
