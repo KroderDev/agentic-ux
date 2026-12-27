@@ -43,7 +43,9 @@ Invalid inputs, unknown experiments and plans exceeding 10,000 runs exit 1 with 
 
 ## Verify changes
 
-- `pnpm check` runs strict TypeScript checks, Prettier and CLI and contract tests.
+Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
+
+- `pnpm check` runs strict TypeScript checks, Prettier and all tests, including [browser isolation](docs/adr/0005-isolated-browser.md) against synthetic loopback servers.
 - `pnpm test:coverage` writes `coverage/lcov.info` and enforces 95% line, 90% branch and 90% function coverage for `src/`.
 - `pnpm smoke` builds and packs the CLI, extracts it with `tar` outside the checkout, installs production dependencies offline from the pnpm store and links the package locally. It checks the installed help, version, synthetic plan, schema inventory and checksums.
 

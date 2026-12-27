@@ -8,6 +8,7 @@ Use Node.js 24 and the pnpm version pinned by the project. From the repository r
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm exec playwright install --only-shell chromium
 pnpm check
 pnpm test:coverage
 pnpm smoke
