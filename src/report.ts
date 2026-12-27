@@ -79,7 +79,16 @@ function metrics(slots: Slot[]) {
 const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
 
 export function replay(suite: Suite, batch: string, experimentId?: string) {
+  return replayBatch(suite, batch, experimentId).report;
+}
+
+export function replayBatch(
+  suite: Suite,
+  batch: string,
+  experimentId?: string,
+) {
   const plan = reviewedPlan(suite, experimentId);
+  const attempts = new Map<string, Record<string, unknown>>();
   const slots: Slot[] = plan.runs.map(({ budget, ...run }) => ({
     ...run,
     suite_revision: plan.suite_revision,
@@ -154,6 +163,7 @@ export function replay(suite: Suite, batch: string, experimentId?: string) {
       suite.assertionDigest(slot.scenario_id),
     );
     if (stop === "unknown") throw Error("Invalid tester stop");
+    attempts.set(attempt_id, entry);
     Object.assign(slot, {
       attempt_id,
       duration_ms,
@@ -163,7 +173,12 @@ export function replay(suite: Suite, batch: string, experimentId?: string) {
       evidence_refs: result.observations.map((o) => o.evidence_ref),
     });
   }
-  return validateReport(summarize(plan, slots, provider));
+  return {
+    report: validateReport(summarize(plan, slots, provider)),
+    attempts,
+    revision,
+    temperatures,
+  };
 }
 
 function summarize(
@@ -362,6 +377,17 @@ function markdown(report: ReturnType<typeof replay>) {
   ].join("\n");
 }
 
+export function boundedSuite(root: string, output?: string) {
+  const suiteRoot = directory(root);
+  for (const dir of ["scenarios", "personas", "experiments", "assertions"]) {
+    const path = join(suiteRoot, dir);
+    if (output?.startsWith(path + sep))
+      throw Error("Output inside suite inputs");
+    for (const name of entries(path, 128)) checkSize(join(path, name));
+  }
+  return loadSuite(suiteRoot);
+}
+
 export function writeReport([
   root,
   batch,
@@ -371,15 +397,8 @@ export function writeReport([
 ]: string[]) {
   if (!root || !batch || !target || extra !== undefined)
     throw Error("Invalid arguments");
-  const suiteRoot = directory(root);
   const output = resolve(target);
-  for (const dir of ["scenarios", "personas", "experiments", "assertions"]) {
-    const path = join(suiteRoot, dir);
-    if (output.startsWith(path + sep))
-      throw Error("Output inside suite inputs");
-    for (const name of entries(path, 128)) checkSize(join(path, name));
-  }
-  const report = replay(loadSuite(suiteRoot), batch, experimentId);
+  const report = replay(boundedSuite(root, output), batch, experimentId);
   directory(dirname(output));
   if (output.startsWith(resolve(batch) + sep))
     throw Error("Output inside batch");
