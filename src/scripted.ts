@@ -14,7 +14,7 @@ type Options = {
   timeoutMs?: number;
 };
 
-function observe(text: string) {
+export function observe(text: string) {
   const lines = text
     .split("\n")
     .map((line) => line.trim())

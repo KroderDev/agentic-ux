@@ -47,6 +47,8 @@ The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for te
 
 After installing Chromium as below, run `node src/scripted.ts` to cancel an order and record both statuses before and after reloading. See the [scripted runner guide](docs/scripted.md) for variants, limits and private evidence. No model keys are required.
 
+Run `node --test tests/tester.test.ts` for the [restricted tester demo](docs/tester.md) with deterministic providers and independent Chromium sessions.
+
 ## Verify changes
 
 Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
