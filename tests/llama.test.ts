@@ -14,6 +14,124 @@ const settings = {
   PILOT_COMPARISON: "0.6",
 };
 
+test("local instruction opt-in changes only the system message and slot identity on both APIs", async () => {
+  const requests: {
+    path: string | undefined;
+    body: Record<string, unknown>;
+  }[] = [];
+  const message = { role: "assistant", content: '{"action":"blocked"}' };
+  await using server = createServer(async (req, res) => {
+    requests.push({ path: req.url, body: JSON.parse(await text(req)) });
+    res.end(
+      JSON.stringify(
+        req.url === "/api/chat"
+          ? {
+              message,
+              done: true,
+              done_reason: "stop",
+              prompt_eval_count: 100,
+              eval_count: 8,
+            }
+          : {
+              choices: [{ message, finish_reason: "stop" }],
+              usage: {
+                prompt_tokens: 100,
+                completion_tokens: 8,
+                total_tokens: 108,
+              },
+            },
+      ),
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const env = { ...settings, PILOT_ORIGIN: `http://127.0.0.1:${address.port}` };
+  const legacy =
+    "Act as the shopper described in the JSON data. Choose one action. State: target = UX-1042, other = UX-1043, blocker = unavailable view. Actions: cancel-target (press Cancel on a pending target), reload (refresh page), blocked (cannot proceed), finish (done).";
+  let revised: string | undefined;
+  for (const mode of ["llama", "ollama"] as const) {
+    for (const state of ["Pending", "Cancelled"]) {
+      const results = [];
+      for (const version of [undefined, "v1", "v2"]) {
+        const slots = localSlots({ ...env, PILOT_INSTRUCTIONS: version }, mode);
+        assert.equal(
+          slots.baseline.configuration,
+          `${mode}-${version ?? "v1"}-t0`,
+        );
+        assert.equal(
+          slots.comparison.configuration,
+          `${mode}-${version ?? "v1"}-t0.6`,
+        );
+        const report = await runTester(
+          {
+            read: async () =>
+              `UX-1042\tCanvas tote bag — natural\t${state}\n${state === "Pending" ? "Cancel order UX-1042\n" : ""}UX-1043\tCanvas tote bag — sand\tPending\nCancel order UX-1043`,
+            click: async () => assert.fail(),
+            reload: async () => assert.fail(),
+          },
+          {
+            objective: "Cancel the order for the natural tote",
+            startingPoint: "Shop",
+            persona: {
+              experience: "New",
+              expectations: "Fast",
+              behavior: "Browse",
+            },
+          },
+          slots.comparison.provider(),
+          { maxTokens: 8000, maxSteps: 20, timeoutMs: 2000 },
+        );
+        assert.equal(report.stop, "blocked");
+        assert.deepEqual(report.usage, { input: 100, output: 8 });
+        assert.equal(requests.length, 1);
+        const { path, body } = requests.pop()!;
+        assert.equal(
+          path,
+          mode === "llama" ? "/v1/chat/completions" : "/api/chat",
+        );
+        const { messages, ...options } = body;
+        const [system, user] = messages as { role: string; content: string }[];
+        assert.ok(Buffer.byteLength(system.content, "utf8") <= 544);
+        if (version === "v2") {
+          assert.match(
+            system.content,
+            /current visible state and the objective/,
+          );
+          assert.match(
+            system.content,
+            /pending means not yet cancelled; cancelled means already cancelled/,
+          );
+          assert.match(
+            system.content,
+            /target is UX-1042; other is a separate order/,
+          );
+          assert.match(
+            system.content,
+            /finish if the goal is already met, even if a previous control is gone/,
+          );
+          assert.match(
+            system.content,
+            /blocked only if the goal is unmet and you cannot proceed/,
+          );
+          revised ??= system.content;
+          assert.equal(system.content, revised);
+        } else {
+          assert.equal(system.content, legacy);
+        }
+        results.push({ role: system.role, user, options });
+      }
+      assert.deepEqual(results, [results[0], results[0], results[0]]);
+    }
+    for (const value of ["", "v3", "V2", "v2 "])
+      assert.throws(
+        () => localSlots({ ...env, PILOT_INSTRUCTIONS: value }, mode),
+        /Invalid local settings/,
+      );
+  }
+});
+
 test("both temperatures and an explicit local origin are required", () => {
   for (const key of Object.keys(settings))
     assert.throws(() => localSlots({ ...settings, [key]: undefined }));

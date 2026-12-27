@@ -167,6 +167,38 @@ test("separates complete tokens from missing, interrupted and synthetic readings
   assert.equal(mock.tokens.complete.input.total, 3);
 });
 
+test("instruction revisions stay separate even with identical model digests and temperatures", (t) => {
+  const { a, b, batch, save, args } = fixture(t);
+  save(a, 1);
+  save(b, 1, { configuration: "llama-v2-t0", provider: "llama-v2" });
+  const c = batch();
+  save(c, 1, { configuration: "ollama-v1-t0" });
+  const d = batch();
+  save(d, 1, { configuration: "ollama-v2-t0" });
+  const groups = providerMatrix([...args, c, d]).groups;
+  assert.deepEqual(
+    groups.map(
+      ({ provider, configuration, model, planned, attempt_duration_ms }) => [
+        provider,
+        configuration,
+        model,
+        planned,
+        attempt_duration_ms.count,
+      ],
+    ),
+    [
+      ["llama", "llama-v1-t0", "baseline", 2, 1],
+      ["llama", null, "comparison", 2, 0],
+      ["llama-v2", "llama-v2-t0", "baseline", 2, 1],
+      ["llama-v2", null, "comparison", 2, 0],
+      ["ollama", "ollama-v1-t0", "baseline", 2, 1],
+      ["ollama", null, "comparison", 2, 0],
+      ["ollama-v2", "ollama-v2-t0", "baseline", 2, 1],
+      ["ollama-v2", null, "comparison", 2, 0],
+    ],
+  );
+});
+
 test("rejects counters outside cumulative pilot and adapter limits", (t) => {
   const { a, b, args, save } = fixture(t);
   save(a, 1);

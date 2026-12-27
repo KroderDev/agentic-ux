@@ -172,6 +172,26 @@ test("a valid one-slot smoke report renders alone but cannot be paired with itse
   assert.throws(() => statSync(path("pair.html")), { code: "ENOENT" });
 });
 
+test("HTML pairs revised reports only with the same provider and instruction revision", (t) => {
+  const { path, save } = directory(t);
+  const first = save("first.json", report("llama-v2"));
+  const output = path("pair.html");
+  for (const provider of ["llama", "ollama-v2"]) {
+    const invalid = save(`${provider}.json`, report(provider, revision, false));
+    assert.throws(() => writeHtml(first, output, invalid));
+    assert.throws(() => statSync(output), { code: "ENOENT" });
+  }
+  writeHtml(
+    first,
+    output,
+    save("second.json", report("llama-v2", revision, false)),
+  );
+  assert.match(
+    readFileSync(output, "utf8"),
+    /Provider: <strong>llama-v2<\/strong>/,
+  );
+});
+
 test("unsafe and inconsistent inputs never create output or expose rejected content", (t) => {
   const { path, save } = directory(t);
   const good = save("valid.json", report("ollama"));

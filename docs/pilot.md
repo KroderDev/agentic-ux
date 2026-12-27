@@ -16,12 +16,12 @@ node src/pilot.ts mock ../ux-test-suite "$parent/smoke" order-cancellation-smoke
 
 The optional final argument selects one reviewed `cancel-order` experiment from ux-test-suite v0.6. The default remains `order-cancellation`. Expand each row in shopper, slot and repetition order:
 
-| Experiment | Shoppers (each ID ends in `-shopper`) | Slots | Repetitions | Steps / seconds per run | Runs |
-| --- | --- | --- | --- | --- | --- |
-| `order-cancellation` | novice, experienced, exploratory | baseline, comparison | 1, 2 | 20 / 180 | 12 |
-| `order-cancellation-smoke` | novice | baseline | 1 | 10 / 90 | 1 |
-| `order-cancellation-model-comparison` | novice | baseline, comparison | 1, 2 | 20 / 180 | 4 |
-| `order-cancellation-persona-comparison` | novice, experienced | baseline | 1, 2 | 20 / 180 | 4 |
+| Experiment                              | Shoppers (each ID ends in `-shopper`) | Slots                | Repetitions | Steps / seconds per run | Runs |
+| --------------------------------------- | ------------------------------------- | -------------------- | ----------- | ----------------------- | ---- |
+| `order-cancellation`                    | novice, experienced, exploratory      | baseline, comparison | 1, 2        | 20 / 180                | 12   |
+| `order-cancellation-smoke`              | novice                                | baseline             | 1           | 10 / 90                 | 1    |
+| `order-cancellation-model-comparison`   | novice                                | baseline, comparison | 1, 2        | 20 / 180                | 4    |
+| `order-cancellation-persona-comparison` | novice, experienced                   | baseline             | 1, 2        | 20 / 180                | 4    |
 
 Smoke is mock only. Never pool it with comparison data. The command checks all slots before creating output. It uses the same validated snapshot for the plan and [tester briefs](tester.md). Review the actual prose for synthetic data and withheld information; IDs and schemas cannot enforce this.
 
@@ -75,13 +75,15 @@ The command schedules serially against the `correct` [shop](reference-shop.md). 
 
 Each decision sends a fresh system instruction and one JSON user message (selected brief, projected state and at most four recent action/state pairs). Both APIs use `stream: false`, no tools, redirects or retries, and a one-action JSON schema. llama.cpp uses `POST /v1/chat/completions` with `cache_prompt: false`. The tester accepts up to 8,000 reported tokens per attempt before acting. It reserves one token per UTF-8 input byte before dispatch; allow a further 768 tokens for instructions and chat framing on the final request (8,768 maximum including that margin). Each request must fit 4,096 tokens including the margin and at most 32 generated tokens. These estimates assume the reviewed byte-based tokenizer and short chat template. Oversize context stops before dispatch. Responses over 64 KiB, malformed replies or inconsistent usage stop the attempt. Aborting fetch cannot guarantee server cancellation.
 
+Set `PILOT_INSTRUCTIONS=v2` on either local command to opt into clearer stop instructions. The shopper decides from the current visible state and objective: choose `finish` when the goal is already met, even if a previous control is gone, and choose `blocked` only when the goal is unmet and progress is impossible. The instruction explains `pending` and `cancelled` and distinguishes the target order from the other order. Unset or set `PILOT_INSTRUCTIONS=v1` to use the original prompt; any other value is rejected for local slots. Both APIs use the same instruction, action set and limits. Mock runs are unaffected.
+
 Exit 1 with a generic diagnostic means setup or batch failure; check arguments, suite, settings and output location. Exit 0 means the schedule was recorded. Inspect **every** `run-*/run.json`, sorted by `position`, including provider and browser failures. Directories are private and files owner-only. Keep them outside version control, review before sharing and delete when no longer needed. A repeat requires a new destination.
 
 Each record links `attempt_id` to `planned.run_id`, the original slot and budget, experiment and suite revision. It includes configuration ID, declared model revision, temperature, elapsed milliseconds from fixture setup through browser cleanup, and `report` with initial state when available, ordered steps, stop and validated token usage. A missing initial state or null post-action state is an evidence gap. Usage may be partial on failure; mock counts are synthetic and local cost is unavailable (`null`). No raw page, prompts, responses, server address or credentials are saved.
 
 `finish` and `blocked` are tester decisions. A stop is never an assertion verdict. [Evaluate traces](evaluation.md) separately against matching withheld checks. The restricted controls remove many possible interactions, the fixed order may introduce timing bias, and two repetitions per configuration cannot establish statistical significance, model superiority or human behavior. See [ADR 0009](adr/0009-local-pilot.md).
 
-The configuration ID is `mock-v1`, `llama-v1-t<temperature>` or `ollama-v1-t<temperature>`. [Replay](reports.md) rejects mixed providers and identifies the provider in nonempty reports. [Comparison](comparison.md) requires matching provider labels or two unlabeled v1 reports. Replay historical batches to compare with labeled reports. Include model revision, template, server build and temperatures in the conditions you verify separately. See [ADR 0019](adr/0019-native-ollama.md).
+The configuration ID is `mock-v1`, `llama-v1-t<temperature>` or `ollama-v1-t<temperature>` by default, and `llama-v2-t<temperature>` or `ollama-v2-t<temperature>` on opt-in. [Replay](reports.md) supports both revisions, requires one provider, instruction revision and model revision per batch, and labels nonempty reports `mock`, `llama`, `ollama`, `llama-v2` or `ollama-v2`. [Comparison](comparison.md) and HTML pairing require matching labels, so an instruction change cannot be mistaken for a matched comparison. The comparison command still accepts two historical unlabeled reports; replay historical batches to recover their labels before comparing them with labeled reports. The [matrix](matrix.md) keeps the revisions in separate groups. Include model revision, template, server build and temperatures in the conditions you verify separately. See [ADR 0027](adr/0027-local-stop-instructions.md).
 
 ## Local reference results
 
@@ -115,3 +117,16 @@ PARAMETER stop <|im_start|>
 | 0.6         | 6        | 6 blocked   | 6 of 6 runs   | 1        | 2,840 / 95            | 40,398 ms      |
 
 All twelve distinct attempts passed the independent checks on the last observed order states. Just one included a reload. Treat this as a local integration check: the two services use different model-loading policies and the batches do not establish a latency ranking.
+
+### Stop instructions: fresh control and opt-in runs
+
+We repeated `order-cancellation` with [suite v0.7.0](https://github.com/KroderDev/ux-test-suite/tree/a8325ef727e021dec0c6bfab7f65934e1e95f688), the same plan revision, verified Q4_K_M artifact, server builds and CPU settings above. We ran v1 then v2 on llama.cpp, then v2 then v1 on Ollama. Each row used fresh sessions, six at temperature 0 and six at 0.6. There was no fixed seed. The table uses [offline diagnosis](diagnose.md) to count raw stops and outcomes separately.
+
+| Service   | Instructions | Observed passes | Stopped `blocked` after pass | Stopped `finish` | Pass confirmed by final reload |
+| --------- | ------------ | --------------- | ---------------------------- | ---------------- | ------------------------------ |
+| llama.cpp | v1           | 12/12           | 11                           | 1                | 1                              |
+| llama.cpp | v2           | 12/12           | 0                            | 12               | 0                              |
+| Ollama    | v1           | 12/12           | 12                           | 0                | 2                              |
+| Ollama    | v2           | 12/12           | 0                            | 12               | 0                              |
+
+On this working shop, the revised stop decisions aligned with the last visible state more often. They provided **less persistence evidence**: none of the 24 v2 attempts confirmed the cancellation by reloading. There were no missing observations or infrastructure failures. An earlier control had 24 blocked declarations in 24 successful attempts, versus 23 in these fresh controls. Retain v1 as the default; this small run with one model and no negative variants cannot establish how v2 handles an unmet objective. Two blank reviewer ballots per batch exercised the handoff only. Human agreement remains unknown.

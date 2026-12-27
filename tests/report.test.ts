@@ -367,6 +367,57 @@ test("replay binds both temperature slots to one provider even at the same revis
   assert.throws(() => validateReport({ ...report, provider: secret }));
 });
 
+test("replay labels both revised providers and rejects mixed instruction revisions or malformed identities", (t) => {
+  for (const provider of ["llama", "ollama"]) {
+    const { batch, reviewed, save } = fixture(t, models);
+    const trace = { initial, steps: [], stop: "finish" };
+    const model_revision = "a".repeat(64);
+    save(1, trace, {
+      model_revision,
+      temperature: 0,
+      configuration: `${provider}-v2-t0`,
+    });
+    const report = replay(reviewed, batch, models);
+    assert.equal(report.provider, `${provider}-v2`);
+    assert.deepEqual(
+      validateReport(JSON.parse(JSON.stringify(report))),
+      report,
+    );
+    for (const label of [
+      `${provider}-v1`,
+      `${provider}-v3`,
+      "mock-v2",
+      `${provider}-v2-t0`,
+    ])
+      assert.throws(() => validateReport({ ...report, provider: label }));
+    for (const configuration of [
+      `${provider}-v1-t0.6`,
+      `${provider === "llama" ? "ollama" : "llama"}-v2-t0.6`,
+      `${provider}-v3-t0.6`,
+      `${provider}-v02-t0.6`,
+      `${provider}-v2-t0.60`,
+      `${provider}-v2-t0.7`,
+      `${provider}-v2-t0.6\n`,
+    ]) {
+      const { dir } = save(3, trace, {
+        model_revision,
+        temperature: 0.6,
+        configuration,
+      });
+      assert.throws(() => replay(reviewed, batch, models));
+      rmSync(dir, { recursive: true });
+    }
+    save(3, trace, {
+      model_revision,
+      temperature: 0.6,
+      configuration: `${provider}-v2-t0.6`,
+    });
+    const complete = replay(reviewed, batch, models);
+    assert.equal(complete.provider, report.provider);
+    assert.equal(complete.slots.filter((slot) => slot.attempt_id).length, 2);
+  }
+});
+
 test("command binds the selected assertion digest, writes deterministic private reports and refuses overwrite", (t) => {
   const { root, batch, save } = fixture(t);
   save(

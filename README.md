@@ -71,6 +71,8 @@ Generate [offline evidence reports](docs/reports.md) from an existing pilot batc
 
 Use [offline stop diagnosis](docs/diagnose.md) to check whether tester declarations match the order states, which successes persisted through an observed reload and where evidence is missing.
 
+Set `PILOT_INSTRUCTIONS=v2` for a local pilot to try the revised stop instructions. The [control results](docs/pilot.md#stop-instructions-fresh-control-and-opt-in-runs) show why a matching declaration and confirmation after reload are separate measures. The default remains v1.
+
 Use [the private HTML view](docs/html.md) to filter planned slots, inspect evidence references and compare compatible reports offline.
 
 Use the [provider matrix](docs/matrix.md) to compare whole-attempt durations, token counters and outcomes across saved batches of the same plan.

@@ -1,4 +1,4 @@
-import { boundedSuite, replayBatch } from "./report.ts";
+import { boundedSuite, localConfiguration, replayBatch } from "./report.ts";
 import { smoke } from "./cancellation.ts";
 
 type Slot = ReturnType<typeof replayBatch>["report"]["slots"][number];
@@ -157,11 +157,12 @@ function matrix([root, experiment_id, ...batches]: string[]) {
       batch,
       experiment_id,
     );
-    if (!report.provider || !revision) throw Error();
+    const { provider } = report;
+    if (!provider || !revision) throw Error();
     for (const [id, entry] of attempts) {
       if (
         ids.has(id) ||
-        (entry.provider !== undefined && entry.provider !== report.provider) ||
+        (entry.provider !== undefined && entry.provider !== provider) ||
         entry.cost != null ||
         (entry.temperature !== null &&
           !/^\d(?:\.\d{1,3})?$/.test(String(entry.temperature)))
@@ -173,13 +174,13 @@ function matrix([root, experiment_id, ...batches]: string[]) {
       if (slot.duration_ms !== null && slot.duration_ms > 360000) throw Error();
       const temperature = temperatures.get(slot.model);
       const configuration =
-        report.provider === "mock"
+        provider === "mock"
           ? "mock-v1"
           : temperature === undefined
             ? null
-            : `${report.provider}-v1-t${temperature}`;
+            : localConfiguration(provider, temperature);
       const identity = {
-        provider: report.provider,
+        provider,
         model_revision: revision,
         model: slot.model,
         configuration,

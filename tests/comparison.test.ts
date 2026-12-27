@@ -96,6 +96,10 @@ test("provider comparisons require matching labels or two historical reports", (
   }
   Object.assign(baseline.report, { provider: "ollama" });
   assert.equal(run(baseline, candidate, 0).provider, "ollama");
+  Object.assign(candidate.report, { provider: "ollama-v2" });
+  run(baseline, candidate, 2);
+  Object.assign(baseline.report, { provider: "ollama-v2" });
+  assert.equal(run(baseline, candidate, 0).provider, "ollama-v2");
 });
 
 test("different targets and worse AI results leave deterministic checks clean", () => {
