@@ -31,6 +31,102 @@ test("both temperatures and an explicit local origin are required", () => {
   assert.equal(localSlots(settings).comparison.temperature, 0.6);
 });
 
+test("Ollama requires a local alias without tags or cloud routing", () => {
+  for (const PILOT_MODEL of ["m:latest", "m:cloud", "m-CLOUD", "cloud", "a/b"])
+    assert.throws(() => localSlots({ ...settings, PILOT_MODEL }, "ollama"));
+  assert.throws(() =>
+    localSlots({ ...settings, PILOT_ORIGIN: "http://localhost:123" }, "ollama"),
+  );
+  assert.equal(
+    localSlots(settings, "ollama").baseline.configuration,
+    "ollama-v1-t0",
+  );
+});
+
+test("Ollama rejects incomplete, unsafe or over-budget decisions without retry", async () => {
+  const message = { role: "assistant", content: '{"action":"finish"}' };
+  const valid = {
+    message,
+    done: true,
+    done_reason: "stop",
+    prompt_eval_count: 100,
+    eval_count: 8,
+  };
+  let reply = "";
+  let status = 200;
+  let requests = 0;
+  await using server = createServer((req, res) => {
+    requests++;
+    res.writeHead(status, { location: "/redirect" });
+    res.end(reply);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const provider = localSlots(
+    { ...settings, PILOT_ORIGIN: `http://127.0.0.1:${address.port}` },
+    "ollama",
+  ).baseline.provider();
+  const run = (objective = "Shop") =>
+    runTester(
+      {
+        read: async () => "Sign in required",
+        click: async () => assert.fail(),
+        reload: async () => assert.fail(),
+      },
+      {
+        objective,
+        startingPoint: "Shop",
+        persona: {
+          experience: "New",
+          expectations: "Fast",
+          behavior: "Browse",
+        },
+      },
+      provider,
+      { maxTokens: 8000, maxSteps: 20, timeoutMs: 2000 },
+    );
+  assert.equal((await run("x".repeat(5000))).stop, "provider-error");
+  assert.equal(requests, 0);
+  for (const change of [
+    { done: false },
+    { done_reason: "length" },
+    { done_reason: undefined },
+    { message: null },
+    { message: { ...message, role: "user" } },
+    { message: { ...message, content: "secret" } },
+    { message: { ...message, content: '{"action":"cancel-target"}' } },
+    { message: { ...message, tool_calls: [{}] } },
+    { tool_calls: [{}] },
+    { error: "secret" },
+  ]) {
+    reply = JSON.stringify({ ...valid, ...change });
+    const report = await run();
+    assert.equal(report.stop, "invalid-response");
+    assert.doesNotMatch(JSON.stringify(report), /secret|http:/);
+  }
+  for (const change of [
+    { prompt_eval_count: undefined },
+    { prompt_eval_count: 0 },
+    { prompt_eval_count: 4096 },
+    { eval_count: 1.5 },
+    { eval_count: -1 },
+    { eval_count: 33 },
+  ]) {
+    reply = JSON.stringify({ ...valid, ...change });
+    assert.equal((await run()).stop, "invalid-usage");
+  }
+  reply = JSON.stringify({ ...valid, secret: "x".repeat(65536) });
+  assert.equal((await run()).stop, "provider-error");
+  reply = "secret";
+  for (status of [200, 307, 503]) {
+    const before: number = requests;
+    assert.equal((await run()).stop, "provider-error");
+    assert.equal(requests, before + 1);
+  }
+});
+
 test("one stateless constrained POST per decision, with bounded redacted failures", async () => {
   const usage = { prompt_tokens: 100, completion_tokens: 8, total_tokens: 108 };
   const message = { role: "assistant", content: '{"action":"finish"}' };

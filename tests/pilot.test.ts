@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,8 +10,10 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { test, type TestContext } from "node:test";
 import { runPilot } from "../src/pilot.ts";
 import { loadSuite } from "../src/suite.ts";
@@ -105,6 +108,69 @@ test("unsupported matrices, settings and budgets fail before creating artifacts"
   assert.equal(result.status, 1);
   assert.equal(result.stderr.trim(), "Pilot failed");
   assert.equal(result.stdout, "");
+});
+
+test("Ollama uses fresh native chat requests and records the selected slot", async (t) => {
+  const { root, output } = fixture(t);
+  const requests: string[] = [];
+  await using server = createServer(async (req, res) => {
+    assert.equal(req.method, "POST");
+    assert.equal(req.url, "/api/chat");
+    assert.equal(req.headers.authorization, undefined);
+    requests.push(await text(req));
+    const action = requests.length % 2 ? "cancel-target" : "finish";
+    res.end(
+      JSON.stringify({
+        message: { role: "assistant", content: JSON.stringify({ action }) },
+        done: true,
+        done_reason: "stop",
+        prompt_eval_count: 100,
+        eval_count: 8,
+      }),
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  await runPilot(["ollama", root, output], {
+    PILOT_ORIGIN: `http://127.0.0.1:${address.port}`,
+    PILOT_MODEL: "local-test",
+    PILOT_REVISION: "b".repeat(64),
+    PILOT_BASELINE: "0",
+    PILOT_COMPARISON: "0.6",
+  });
+  assert.equal(requests.length, 24);
+  for (const [i, raw] of requests.entries()) {
+    assert.doesNotMatch(raw, /Private|http:|Bearer|baseline|comparison/);
+    const body = JSON.parse(raw);
+    assert.equal(body.model, "local-test");
+    assert.equal(body.stream, false);
+    assert.equal(body.tools, undefined);
+    assert.equal(body.keep_alive, 0);
+    assert.deepEqual(body.options, {
+      temperature: i % 8 < 4 ? 0 : 0.6,
+      num_ctx: 4096,
+      num_predict: 32,
+    });
+    assert.equal(body.messages.length, 2);
+    assert.equal(body.messages[0].role, "system");
+    assert.equal(body.messages[1].role, "user");
+    assert.equal(JSON.parse(body.messages[1].content).history.length, i % 2);
+    const actions = ["reload", "blocked", "finish"];
+    if (i % 2 === 0) actions.unshift("cancel-target");
+    assert.deepEqual(body.format.properties.action.enum, actions);
+    assert.equal(body.format.additionalProperties, false);
+  }
+  for (const dir of readdirSync(output)) {
+    const raw = readFileSync(join(output, dir, "run.json"), "utf8");
+    assert.doesNotMatch(raw, /Private|local-test|Bearer|http:|Browse/);
+    const entry = JSON.parse(raw);
+    assert.equal(entry.configuration, `ollama-v1-t${entry.temperature}`);
+    assert.equal(entry.model_revision, "b".repeat(64));
+    assert.equal(entry.report.stop, "finish");
+    assert.deepEqual(entry.report.usage, { input: 200, output: 16 });
+  }
 });
 
 test("all twelve mock attempts start fresh and retain only private projected traces", async (t) => {

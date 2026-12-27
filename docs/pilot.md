@@ -3,21 +3,25 @@
 After [checkout setup](../README.md#verify-changes), run:
 
 ```sh
-node --test --test-concurrency=1 tests/llama.test.ts tests/pilot.test.ts
+node --test --test-concurrency=1 tests/llama.test.ts tests/pilot.test.ts tests/report.test.ts tests/comparison.test.ts
 ```
 
-This generates a temporary synthetic suite, exercises twelve independent Chromium sessions and checks a loopback HTTP stub including redirects, bad replies, usage and size limits. CI needs no model or credentials. To keep mock evidence for a reviewed local suite, use a **new** output directory under an existing private parent:
+This generates a temporary synthetic suite, exercises twelve independent Chromium sessions per batch and checks both local APIs with loopback stubs including redirects, bad replies, usage and size limits. CI needs no model or credentials. To keep mock evidence for a reviewed local suite, use a **new** output directory under an existing private parent:
 
 ```sh
 parent=$(mktemp -d)
 node src/pilot.ts mock ../ux-test-suite "$parent/mock"
 ```
 
-Both modes require the `order-cancellation` plan in declaration order: `cancel-order`, novice, experienced and exploratory shoppers (`novice-shopper`, `experienced-shopper`, `exploratory-shopper`), `baseline` then `comparison`, repetitions 1 and 2 per slot, 20 steps and 180 seconds. The command checks all slots before creating output. It uses the same validated snapshot for the plan and [tester briefs](tester.md). Review the actual prose for synthetic data and withheld information; IDs and schemas cannot enforce this.
+All modes require the `order-cancellation` plan in declaration order: `cancel-order`, novice, experienced and exploratory shoppers (`novice-shopper`, `experienced-shopper`, `exploratory-shopper`), `baseline` then `comparison`, repetitions 1 and 2 per slot, 20 steps and 180 seconds. The command checks all slots before creating output. It uses the same validated snapshot for the plan and [tester briefs](tester.md). Review the actual prose for synthetic data and withheld information; IDs and schemas cannot enforce this.
 
 ## Opt in to local inference
 
-Use a dedicated trusted llama.cpp server with the OpenAI-compatible chat endpoint, JSON schema support and no authentication. Keep debug, prompt and request logging off, disable proxies and shared prompt caches, and allow no other clients. Bind only to IPv4 loopback. The operator is responsible for verifying the server and weights. For example, with an existing Qwen2.5-0.5B-Instruct-GGUF file in `$GGUF`, run in a separate terminal:
+Use a dedicated trusted server with JSON schema support and no authentication. Keep debug, prompt and request body logging off, disable proxies and shared prompt caches, and allow no other clients. Bind only to IPv4 loopback. Never supply real credentials. The operator is responsible for verifying the server and weights.
+
+### llama.cpp
+
+With an existing Qwen2.5-0.5B-Instruct-GGUF file in `$GGUF`, run in a separate terminal:
 
 ```sh
 llama-server -m "$GGUF" --alias qwen-pilot --host 127.0.0.1 --port 8080 -c 4096 -np 1 -t 4 -tb 4 --threads-http 2 --offline --no-webui --no-slots --no-cache-prompt --cache-ram 0 --log-disable
@@ -34,17 +38,38 @@ node src/pilot.ts llama "$SUITE" "$parent/real"
 
 All five settings are mandatory. Use an explicit port (1–65535), no path or trailing slash, a nonsecret alias (1–64 ASCII letters, digits, underscores or hyphens) and distinct temperatures from 0 to 2 with up to three decimal places. Both slots use the same server and declared revision. The command does not verify the declaration against the weights. Stop the server after use.
 
+### Ollama
+
+Use the same five settings and suite requirements. Choose a dedicated Ollama instance with outbound network access blocked and no signed-in account. Start the server with cloud features disabled and verify that your build honors this setting:
+
+```sh
+OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NUM_PARALLEL=1 ollama serve
+```
+
+Verify that `qwen-pilot` already resolves to the intended **local** weights, reviewed short template and tokenizer. Check the digest against `MODEL_REVISION` and keep the mapping fixed throughout the batch. Reject remote-backed aliases even if their names look local. Tags, paths and aliases containing `cloud` (case insensitive) are refused. The client never pulls a model or tries another endpoint. If the local model is absent, stop and check provisioning.
+
+```sh
+parent=$(mktemp -d)
+PILOT_ORIGIN=http://127.0.0.1:11434 PILOT_MODEL=qwen-pilot \
+PILOT_REVISION="$MODEL_REVISION" PILOT_BASELINE=0 PILOT_COMPARISON=0.6 \
+node src/pilot.ts ollama "$SUITE" "$parent/ollama"
+```
+
+The native `POST /api/chat` request uses the action schema as `format`, `num_ctx: 4096`, `num_predict` up to 32 and `keep_alive: 0` to request unloading after each decision. Reloading weights may increase latency. Require `done: true`, `done_reason: "stop"`, an assistant message with JSON string content and positive integer `prompt_eval_count` and `eval_count` within the request limits. Stop the server after use.
+
 ## Limits and evidence
 
 The command schedules serially against the `correct` [shop](reference-shop.md). Each attempt gets a fresh customer, credential, browser, provider and history. The browser deadline starts at fixture setup; the tester reserves two seconds for teardown. Timers cannot guarantee cleanup or disk latency or undo submitted work.
 
-Each decision sends a fresh system instruction and one JSON user message (selected brief, projected state and at most four recent action/state pairs). Requests use `POST /v1/chat/completions`, `cache_prompt: false`, no tools, redirects or retries, and a one-action JSON schema. The tester accepts up to 8,000 reported tokens per attempt before acting. It reserves one token per UTF-8 input byte before dispatch; allow a further 768 tokens for instructions and chat framing on the final request (8,768 maximum including that margin). Each request must fit 4,096 tokens including the margin and at most 32 generated tokens. These estimates assume the reviewed byte-based tokenizer and short chat template. Oversize context stops before dispatch. Responses over 64 KiB, malformed replies or inconsistent usage stop the attempt. Aborting fetch cannot guarantee server cancellation.
+Each decision sends a fresh system instruction and one JSON user message (selected brief, projected state and at most four recent action/state pairs). Both APIs use `stream: false`, no tools, redirects or retries, and a one-action JSON schema. llama.cpp uses `POST /v1/chat/completions` with `cache_prompt: false`. The tester accepts up to 8,000 reported tokens per attempt before acting. It reserves one token per UTF-8 input byte before dispatch; allow a further 768 tokens for instructions and chat framing on the final request (8,768 maximum including that margin). Each request must fit 4,096 tokens including the margin and at most 32 generated tokens. These estimates assume the reviewed byte-based tokenizer and short chat template. Oversize context stops before dispatch. Responses over 64 KiB, malformed replies or inconsistent usage stop the attempt. Aborting fetch cannot guarantee server cancellation.
 
 Exit 1 with a generic diagnostic means setup or batch failure; check arguments, suite, settings and output location. Exit 0 means the schedule was recorded. Inspect **every** `run-*/run.json`, sorted by `position`, including provider and browser failures. Directories are private and files owner-only. Keep them outside version control, review before sharing and delete when no longer needed. A repeat requires a new destination.
 
 Each record links `attempt_id` to `planned.run_id`, the original slot and budget, experiment and suite revision. It includes configuration ID, declared model revision, temperature, elapsed milliseconds from fixture setup through browser cleanup, and `report` with initial state when available, ordered steps, stop and validated token usage. A missing initial state or null post-action state is an evidence gap. Usage may be partial on failure; mock counts are synthetic and local cost is unavailable (`null`). No raw page, prompts, responses, server address or credentials are saved.
 
 `finish` and `blocked` are tester decisions. A stop is never an assertion verdict. [Evaluate traces](evaluation.md) separately against matching withheld checks. The restricted controls remove many possible interactions, the fixed order may introduce timing bias, and two repetitions per configuration cannot establish statistical significance, model superiority or human behavior. See [ADR 0009](adr/0009-local-pilot.md).
+
+The configuration ID is `mock-v1`, `llama-v1-t<temperature>` or `ollama-v1-t<temperature>`. [Replay](reports.md) rejects mixed providers and identifies the provider in nonempty reports. [Comparison](comparison.md) requires matching provider labels or two unlabeled v1 reports. Replay historical batches to compare with labeled reports. Include model revision, template, server build and temperatures in the conditions you verify separately. See [ADR 0019](adr/0019-native-ollama.md).
 
 ## Local reference results
 
@@ -58,3 +83,23 @@ An initial batch offered cancellation even after the visible button disappeared.
 | 0.6         | 6        | 6 blocked   | 6 of 6 runs   | 4        | 3,557 / 103           | 31,192 ms      |
 
 For each record we checked its planned slot and revision, then passed the attempt ID as the execution ID, the report and the snapshot's assertion digest to `evaluateTester`. The last capture showed UX-1042 Cancelled and UX-1043 Pending in all twelve runs. Only four confirmed that state after a reload. Every tester reported being blocked despite completing the task. This mismatch shows why the tester's stop alone cannot measure task success or explain what a person would find difficult.
+
+### Native Ollama replay
+
+We repeated the schedule with [Ollama v0.40.26](https://github.com/ollama/ollama/releases/tag/v0.40.26) on Linux x64, the same verified Q4_K_M file imported locally, and suite commit `824e9b831ab017e54e3490f5fffd940f805caec1`. The plan revision was unchanged. We used an isolated model directory, cloud disabled, four CPU threads, a single parallel slot, 4,096 tokens of context and the ChatML template below. No seed or cost estimate was supplied.
+
+```text
+TEMPLATE """{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+"""
+PARAMETER stop <|im_end|>
+PARAMETER stop <|im_start|>
+```
+
+| Temperature | Attempts | Tester stop | Checks passed | Reloaded | Input / output tokens | Total duration |
+| ----------- | -------- | ----------- | ------------- | -------- | --------------------- | -------------- |
+| 0           | 6        | 6 blocked   | 6 of 6 runs   | 0        | 2,602 / 78            | 37,416 ms      |
+| 0.6         | 6        | 6 blocked   | 6 of 6 runs   | 1        | 2,840 / 95            | 40,398 ms      |
+
+All twelve distinct attempts passed the independent checks on the last observed order states. Just one included a reload. Treat this as a local integration check: the two services use different model-loading policies and the batches do not establish a latency ranking.

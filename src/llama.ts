@@ -33,44 +33,60 @@ async function read(response: Response) {
   );
 }
 
+type Mode = "llama" | "ollama";
+
 function provider(
+  mode: Mode,
   origin: string,
   model: string,
   temperature: number,
 ): Provider {
+  const native = mode === "ollama";
+  const path = native ? "/api/chat" : "/v1/chat/completions";
   return async (input, signal, cap) => {
     const content = JSON.stringify(input);
     const reserve = Buffer.byteLength(content) + 768;
     const max_tokens = Math.min(cap, 32);
     if (reserve + max_tokens > 4096) throw Error("Context limit");
     try {
-      const response = await fetch(`${origin}/v1/chat/completions`, {
+      const schema = actionSchema(input.state.target === "pending");
+      const settings = native
+        ? {
+            format: schema,
+            options: { temperature, num_ctx: 4096, num_predict: max_tokens },
+            keep_alive: 0,
+          }
+        : {
+            temperature,
+            max_tokens,
+            cache_prompt: false,
+            response_format: {
+              type: "json_schema",
+              json_schema: { name: "decision", strict: true, schema },
+            },
+          };
+      const response = await fetch(`${origin}${path}`, {
         method: "POST",
         redirect: "error",
         signal,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           model,
-          temperature,
-          max_tokens,
-          cache_prompt: false,
+          ...settings,
           stream: false,
           messages: [
             { role: "system", content: instruction },
             { role: "user", content },
           ],
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: "decision",
-              strict: true,
-              schema: actionSchema(input.state.target === "pending"),
-            },
-          },
         }),
       });
-      const { usage, choices } = await read(response);
-      const { prompt_tokens, completion_tokens, total_tokens } = usage;
+      const reply = await read(response);
+      const prompt_tokens = native
+        ? reply.prompt_eval_count
+        : reply.usage.prompt_tokens;
+      const completion_tokens = native
+        ? reply.eval_count
+        : reply.usage.completion_tokens;
       if (
         !Number.isSafeInteger(prompt_tokens) ||
         prompt_tokens < 1 ||
@@ -78,16 +94,23 @@ function provider(
         !Number.isSafeInteger(completion_tokens) ||
         completion_tokens < 1 ||
         completion_tokens > max_tokens ||
-        total_tokens !== prompt_tokens + completion_tokens
+        (!native &&
+          reply.usage.total_tokens !== prompt_tokens + completion_tokens)
       )
         return { decision: null, usage: null };
       let decision: unknown = null;
-      if (
-        Array.isArray(choices) &&
-        choices.length === 1 &&
-        choices[0]?.finish_reason === "stop"
-      ) {
-        const message = choices[0].message;
+      const { choices } = reply;
+      const stopped = native
+        ? reply.done === true &&
+          reply.done_reason === "stop" &&
+          reply.error === undefined &&
+          reply.tool_calls === undefined &&
+          reply.message?.tool_calls === undefined
+        : Array.isArray(choices) &&
+          choices.length === 1 &&
+          choices[0]?.finish_reason === "stop";
+      if (stopped) {
+        const message = native ? reply.message : choices[0].message;
         if (
           message?.role === "assistant" &&
           !message.tool_calls &&
@@ -108,7 +131,7 @@ function provider(
   };
 }
 
-export function localSlots(env: NodeJS.ProcessEnv) {
+export function localSlots(env: NodeJS.ProcessEnv, mode: Mode = "llama") {
   const origin = env.PILOT_ORIGIN;
   const model = env.PILOT_MODEL;
   const revision = env.PILOT_REVISION;
@@ -119,6 +142,7 @@ export function localSlots(env: NodeJS.ProcessEnv) {
     Number(port) > 65535 ||
     !model ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(model) ||
+    (mode === "ollama" && /cloud/i.test(model)) ||
     !revision ||
     !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)
   )
@@ -134,8 +158,8 @@ export function localSlots(env: NodeJS.ProcessEnv) {
   const slot = (temperature: number) => ({
     revision,
     temperature,
-    configuration: `llama-v1-t${temperature}`,
-    provider: () => provider(origin, model, temperature),
+    configuration: `${mode}-v1-t${temperature}`,
+    provider: () => provider(mode, origin, model, temperature),
   });
   return { baseline: slot(baseline), comparison: slot(comparison) };
 }
