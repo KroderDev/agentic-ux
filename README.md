@@ -65,6 +65,8 @@ Follow the [installation and review guide](docs/execution-skills.md) to copy eit
 
 ## Browser diagnostics
 
+Use [the local app adapter](docs/app.md) to check a synthetic application you control. Grant its exact loopback origin separately from the JSON file describing the expected role, accessible name and optional button or link activation.
+
 Run `node src/todomvc.ts ../ux-test-suite "$dist"` after [downloading the pinned TodoMVC distribution](docs/todomvc.md). Offline Chromium sessions check which task changed and whether the list survives a refresh at 390 and 1280 CSS pixels.
 
 Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
