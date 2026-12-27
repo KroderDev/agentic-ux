@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0](https://github.com/KroderDev/agentic-ux/compare/v0.1.0...v0.2.0) (2026-12-27)
+
+
+### Features
+
+* capture private evidence from scripted browser runs ([#26](https://github.com/KroderDev/agentic-ux/issues/26)) ([089f113](https://github.com/KroderDev/agentic-ux/commit/089f11352fc648187c02e2d2b75e8b95bebff6d7))
+* isolate Chromium sessions and restrict browser navigation ([#23](https://github.com/KroderDev/agentic-ux/issues/23)) ([8b34590](https://github.com/KroderDev/agentic-ux/commit/8b345907ce4ad3012d5822fbe8b29cfb28e96d0e))
+* isolate synthetic shop orders across browser runs ([#25](https://github.com/KroderDev/agentic-ux/issues/25)) ([3f78b71](https://github.com/KroderDev/agentic-ux/commit/3f78b71dd48631bf380a9d7a2b423e2ffb5d5991))
+
 ## 0.1.0 (2026-12-27)
 
 
