@@ -133,17 +133,17 @@ function parse(text: string): Config {
   return { version, ...observations, steps: steps.map(step) };
 }
 
-async function load(origin: string, configPath: string): Promise<Config> {
+async function load(origins: string[], configPath: string): Promise<Config> {
   try {
-    const port = Number(
-      /^http:\/\/127\.0\.0\.1:([1-9]\d{3,4})$/.exec(origin)?.[1],
-    );
-    requireInput(
-      typeof origin === "string" &&
-        port >= 1024 &&
-        port <= 65535 &&
-        typeof configPath === "string",
-    );
+    requireInput(new Set(origins).size === origins.length);
+    for (const origin of origins) {
+      requireInput(typeof origin === "string");
+      const port = Number(
+        /^http:\/\/127\.0\.0\.1:([1-9]\d{3,4})$/.exec(origin)?.[1],
+      );
+      requireInput(port >= 1024 && port <= 65535);
+    }
+    requireInput(typeof configPath === "string");
     const file = await open(
       configPath,
       constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -476,7 +476,26 @@ async function perform(
 type Outcome = "pass" | "failure" | "unverified";
 
 export async function checkApp(origin: string, configPath: string) {
-  const config = await load(origin, configPath);
+  return execute(origin, await load([origin], configPath));
+}
+
+export async function prepareComparison(
+  baseline: string,
+  candidate: string,
+  configPath: string,
+) {
+  const config = await load([baseline, candidate], configPath);
+  return async (side: "baseline" | "candidate", width: 390 | 1280) => {
+    const capture: Capture = { width };
+    const origin = side === "baseline" ? baseline : candidate;
+    const result = await execute(origin, config, capture);
+    return result.outcome === "pass" ? capture.png : undefined;
+  };
+}
+
+type Capture = { width: 390 | 1280; png?: Buffer };
+
+async function execute(origin: string, config: Config, capture?: Capture) {
   const evidence = {
     before: false,
     afterChecked: false,
@@ -515,7 +534,8 @@ export async function checkApp(origin: string, configPath: string) {
       signal.throwIfAborted();
       const context = await browser.newContext({
         offline: true,
-        viewport: { width: 1280, height: 720 },
+        viewport: { width: capture?.width ?? 1280, height: 720 },
+        deviceScaleFactor: 1,
         serviceWorkers: "block",
         acceptDownloads: false,
       });
@@ -570,6 +590,12 @@ export async function checkApp(origin: string, configPath: string) {
       )
         throw new Error();
       signal.throwIfAborted();
+      if (capture && visible) {
+        page.on("framenavigated", () => controller.abort());
+        capture.png = await page.screenshot();
+        if (!(await after.isVisible()) || pending) throw new Error();
+        signal.throwIfAborted();
+      }
       evidence.afterChecked = true;
       evidence.after = visible;
       return result(visible ? "pass" : "failure");
