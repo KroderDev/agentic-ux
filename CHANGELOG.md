@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/KroderDev/agentic-ux/compare/v0.3.0...v0.4.0) (2026-12-27)
+
+
+### Features
+
+* measure unexpected layout shifts and horizontal overflow in Chromium ([#35](https://github.com/KroderDev/agentic-ux/issues/35)) ([63c56bd](https://github.com/KroderDev/agentic-ux/commit/63c56bd85ae23bcfd4980054201d5f575954a7b8))
+* observe keyboard barriers and missing accessible names in Chromium ([#36](https://github.com/KroderDev/agentic-ux/issues/36)) ([a56b175](https://github.com/KroderDev/agentic-ux/commit/a56b175f13c5b4f20429e07db3ecfac3e74b0236))
+* replay planned pilot evidence in JSON and Markdown reports ([#33](https://github.com/KroderDev/agentic-ux/issues/33)) ([6287c46](https://github.com/KroderDev/agentic-ux/commit/6287c46c17d5057ff10d6d077bc669f7674f802a))
+
 ## [0.3.0](https://github.com/KroderDev/agentic-ux/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 
