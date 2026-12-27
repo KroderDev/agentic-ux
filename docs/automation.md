@@ -21,7 +21,9 @@ On pushes to `main` the check job saves `coverage/lcov.info` for one day. Only a
 3. The built-in `github.token` limits recursive workflow triggers. Bot events can skip downstream workflows or leave PR checks awaiting approval. If checks are missing, use **Actions → CI → Run workflow**, select the release PR's head branch and verify that the run SHA matches the current PR head. Confirm the check job passes. Repeat after updates. If a required check is still missing, resolve it before merging.
 4. After human review and squash merge, check the next Release Please run for the expected GitHub tag and release. There is no npm publishing step. The workflow uses no PAT, does not approve PRs and serializes writes without cancelling an active release. Its write permissions cover contents for branches and releases, pull requests for the release PR and issues for labels.
 
-## Updating actions
+## Dependency updates
+
+Keep `@types/node` on the Node.js major in `engines.node` so the compiler checks against the runtime used in CI. Dependabot tracks minor and patch updates for these declarations. Update the major alongside a runtime upgrade.
 
 Dependabot groups weekly npm and GitHub Actions updates separately. Review each new full commit SHA against its upstream release before merging. Keep this pin list current and run `actionlint` on workflow changes.
 

@@ -118,11 +118,7 @@ const result = schema<{
   repetition: number;
   duration_ms: number;
   outcome:
-    | "pass"
-    | "failure"
-    | "blocked"
-    | "infrastructure_failure"
-    | "unverified";
+    "pass" | "failure" | "blocked" | "infrastructure_failure" | "unverified";
   observations: {
     run_id: string;
     id: string;

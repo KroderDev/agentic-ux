@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: weekly
     labels: [dependencies]
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-dependencies:
         patterns: ["*"]

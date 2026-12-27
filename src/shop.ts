@@ -5,11 +5,7 @@ import type { AddressInfo } from "node:net";
 import { fixture, type FixtureVariant } from "./fixtures.ts";
 
 export type ShopVariant =
-  | "correct"
-  | "ambiguous"
-  | "non-persistent"
-  | "wrong-order"
-  | "blocked";
+  "correct" | "ambiguous" | "non-persistent" | "wrong-order" | "blocked";
 type Session = { startUrl: string; token: string };
 type Customer = {
   variant: ShopVariant | FixtureVariant;
