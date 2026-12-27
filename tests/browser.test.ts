@@ -159,6 +159,32 @@ test("only the authorized origin receives traffic, even through popups and redir
   assert.equal(hits, 0);
 });
 
+test("reloading after submit uses the new document's history entry", async (t) => {
+  const origin = await serve(t, (req, res) => {
+    if (req.url === "/receipt.js") {
+      res.setHeader("Content-Type", "text/javascript");
+      setTimeout(() => res.end('history.pushState(null, "", "/orders")'), 150);
+      return;
+    }
+    res.setHeader("Content-Type", "text/html");
+    if (req.method === "POST") {
+      res.end('<script src="/receipt.js"></script>Submitted');
+      return;
+    }
+    res.end(
+      req.url === "/orders"
+        ? "Updated orders"
+        : '<form method="post"><button>Submit</button></form>',
+    );
+  });
+  const { run } = await setup(t, origin);
+  await run({ startUrl: origin, token: randomUUID() }, async ({ ui }) => {
+    await ui.click("button", "Submit");
+    await ui.reload();
+    assert.equal(await ui.read(), "Updated orders");
+  });
+});
+
 test("concurrent shoppers see only their account and changes", async (t) => {
   const tokens = [randomUUID(), randomUUID()];
   const origin = await serve(t, (req, res) => {

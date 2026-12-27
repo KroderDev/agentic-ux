@@ -84,6 +84,7 @@ function controls(page: Page, origin: string): BrowserUI {
         )
           throw new Error("Invalid control");
         await page.getByRole(role, { name, exact: true }).click();
+        await page.waitForLoadState("domcontentloaded");
       }),
     reload: () =>
       action(async () => {
