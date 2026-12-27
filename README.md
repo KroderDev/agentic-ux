@@ -43,7 +43,31 @@ Invalid inputs, unknown experiments and plans exceeding 10,000 runs exit 1 with 
 
 ## Reference shop
 
-The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for testing order cancellation with the isolated browser. The guide describes its controls, fixture lifecycle and local verification commands.
+The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for isolated browser sessions. The guide describes the cancellation controls, fixture lifecycle and local verification commands.
+
+After installing Chromium as below, run `node src/scripted.ts` to cancel an order and record both statuses before and after reloading. See the [scripted runner guide](docs/scripted.md) for variants, limits and private evidence. No model keys are required.
+
+Run `node src/reference-matrix.ts ../ux-test-suite` with the [reviewed suite](docs/reference-matrix.md) to compare clean and defective versions of cancellation, search, cart correction, returns navigation and email preferences. The JSON report links each finding to a browser observation and lists checks missing evidence.
+
+Run `node --test tests/tester.test.ts` for the [restricted tester demo](docs/tester.md) with deterministic providers and independent Chromium sessions.
+
+The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts from a checkout. CI uses a synthetic suite and deterministic decisions. Local llama.cpp inference requires explicit settings and a separate invocation.
+
+Generate [offline evidence reports](docs/reports.md) from an existing pilot batch to compare observed task success and tester friction in JSON and Markdown.
+
+Run `node src/compare.ts baseline.json candidate.json` for an [offline regression comparison and CI example](docs/comparison.md). Repeated new probe failures gate; pilot success changes are advisory.
+
+Use [offline calibration](docs/calibration.md) to replay benchmark scores from independent captures and measure precision, recall, false alarms, evidence coverage and repeatability. Human agreement and cost require additional review data.
+
+## Coding agent skills
+
+Follow the [installation and review guide](docs/execution-skills.md) to copy either text-only skill into a project. `agentic-ux-run` includes a small synthetic suite for a mock pilot. `agentic-ux-review` checks evidence after reload and explains regression decisions. Both use a trusted engine checkout.
+
+## Browser diagnostics
+
+Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
+
+Run `node src/keyboard.ts` for [keyboard and accessible name checks](docs/keyboard.md). The probe follows focus with Tab and Shift+Tab and verifies activation with Enter. The report distinguishes violations, inconclusive observations and unavailable checks.
 
 ## Verify changes
 

@@ -67,6 +67,20 @@ export function loadSuite(root: string) {
       if (!personas.has(persona))
         throw new Error(`experiments/${id}.yaml: unknown persona ${persona}`);
   }
+  function revision(paths: string[]) {
+    return digest(
+      JSON.stringify(paths.sort().map((path) => [path, hashes.get(path)])),
+    );
+  }
+  function casePaths(ids: string[]) {
+    return ids.flatMap((id) => {
+      if (!scenarios.has(id)) throw Error("Unknown scenario");
+      return [`scenarios/${id}.md`, `assertions/${id}.yaml`];
+    });
+  }
+  function caseRevision(ids: string[]) {
+    return revision(casePaths(ids));
+  }
   function plan(experiment_id: string) {
     const experiment = experiments.get(experiment_id);
     if (!experiment) throw new Error("experiments: unknown experiment ID");
@@ -78,17 +92,11 @@ export function loadSuite(root: string) {
       throw new Error(
         `experiments/${experiment_id}.yaml: plan exceeds 10000 runs`,
       );
-    const paths = [
+    const suite_revision = revision([
       `experiments/${experiment_id}.yaml`,
-      ...scenario_ids.flatMap((id) => [
-        `scenarios/${id}.md`,
-        `assertions/${id}.yaml`,
-      ]),
+      ...casePaths(scenario_ids),
       ...persona_ids.map((id) => `personas/${id}.md`),
-    ];
-    const suite_revision = digest(
-      JSON.stringify(paths.sort().map((path) => [path, hashes.get(path)])),
-    );
+    ]);
     const runs = [];
     for (const scenario_id of scenario_ids)
       for (const persona_id of persona_ids)
@@ -110,5 +118,22 @@ export function loadSuite(root: string) {
     personas: [...personas.keys()].sort(),
     experiments: [...experiments.keys()].sort(),
   };
-  return { list, plan };
+  function brief(scenarioId: string, personaId: string) {
+    const scenario = scenarios.get(scenarioId)?.sections;
+    const persona = personas.get(personaId)?.sections;
+    if (!scenario || !persona) throw Error("Unknown scenario or persona");
+    return {
+      objective: scenario.Objective,
+      startingPoint: scenario["Starting point"],
+      persona: {
+        experience: persona.Experience,
+        expectations: persona.Expectations,
+        behavior: persona.Behavior,
+      },
+    };
+  }
+  function assertionDigest(scenarioId: string) {
+    return hashes.get(`assertions/${scenarioId}.yaml`);
+  }
+  return { list, plan, brief, assertionDigest, caseRevision };
 }
