@@ -1,0 +1,60 @@
+# Order-cancellation pilot
+
+After [checkout setup](../README.md#verify-changes), run:
+
+```sh
+node --test --test-concurrency=1 tests/llama.test.ts tests/pilot.test.ts
+```
+
+This generates a temporary synthetic suite, exercises twelve independent Chromium sessions and checks a loopback HTTP stub including redirects, bad replies, usage and size limits. CI needs no model or credentials. To keep mock evidence for a reviewed local suite, use a **new** output directory under an existing private parent:
+
+```sh
+parent=$(mktemp -d)
+node src/pilot.ts mock ../ux-test-suite "$parent/mock"
+```
+
+Both modes require the `order-cancellation` plan in declaration order: `cancel-order`, novice, experienced and exploratory shoppers (`novice-shopper`, `experienced-shopper`, `exploratory-shopper`), `baseline` then `comparison`, repetitions 1 and 2 per slot, 20 steps and 180 seconds. The command checks all slots before creating output. It uses the same validated snapshot for the plan and [tester briefs](tester.md). Review the actual prose for synthetic data and withheld information; IDs and schemas cannot enforce this.
+
+## Opt in to local inference
+
+Use a dedicated trusted llama.cpp server with the OpenAI-compatible chat endpoint, JSON schema support and no authentication. Keep debug, prompt and request logging off, disable proxies and shared prompt caches, and allow no other clients. Bind only to IPv4 loopback. The operator is responsible for verifying the server and weights. For example, with an existing Qwen2.5-0.5B-Instruct-GGUF file in `$GGUF`, run in a separate terminal:
+
+```sh
+llama-server -m "$GGUF" --alias qwen-pilot --host 127.0.0.1 --port 8080 -c 4096 -np 1 -t 4 -tb 4 --threads-http 2 --offline --no-webui --no-slots --no-cache-prompt --cache-ram 0 --log-disable
+```
+
+Set `MODEL_REVISION` to the verified model commit or file SHA-256 (40 or 64 lowercase hex digits). Set `SUITE` to the reviewed checkout. Record the model name, quantization, server build, launch settings and suite commit alongside the experiment notes. For the reference suite use `d8d5f2e459c5cc0306e88c9d83e34b24706c234f`. Then run:
+
+```sh
+parent=$(mktemp -d)
+PILOT_ORIGIN=http://127.0.0.1:8080 PILOT_MODEL=qwen-pilot \
+PILOT_REVISION="$MODEL_REVISION" PILOT_BASELINE=0 PILOT_COMPARISON=0.6 \
+node src/pilot.ts llama "$SUITE" "$parent/real"
+```
+
+All five settings are mandatory. Use an explicit port (1–65535), no path or trailing slash, a nonsecret alias (1–64 ASCII letters, digits, underscores or hyphens) and distinct temperatures from 0 to 2 with up to three decimal places. Both slots use the same server and declared revision. The command does not verify the declaration against the weights. Stop the server after use.
+
+## Limits and evidence
+
+The command schedules serially against the `correct` [shop](reference-shop.md). Each attempt gets a fresh customer, credential, browser, provider and history. The browser deadline starts at fixture setup; the tester reserves two seconds for teardown. Timers cannot guarantee cleanup or disk latency or undo submitted work.
+
+Each decision sends a fresh system instruction and one JSON user message (selected brief, projected state and at most four recent action/state pairs). Requests use `POST /v1/chat/completions`, `cache_prompt: false`, no tools, redirects or retries, and a one-action JSON schema. The tester accepts up to 8,000 reported tokens per attempt before acting. It reserves one token per UTF-8 input byte before dispatch; allow a further 768 tokens for instructions and chat framing on the final request (8,768 maximum including that margin). Each request must fit 4,096 tokens including the margin and at most 32 generated tokens. These estimates assume the reviewed byte-based tokenizer and short chat template. Oversize context stops before dispatch. Responses over 64 KiB, malformed replies or inconsistent usage stop the attempt. Aborting fetch cannot guarantee server cancellation.
+
+Exit 1 with a generic diagnostic means setup or batch failure; check arguments, suite, settings and output location. Exit 0 means the schedule was recorded. Inspect **every** `run-*/run.json`, sorted by `position`, including provider and browser failures. Directories are private and files owner-only. Keep them outside version control, review before sharing and delete when no longer needed. A repeat requires a new destination.
+
+Each record links `attempt_id` to `planned.run_id`, the original slot and budget, experiment and suite revision. It includes configuration ID, declared model revision, temperature, elapsed milliseconds from fixture setup through browser cleanup, and `report` with initial state when available, ordered steps, stop and validated token usage. A missing initial state or null post-action state is an evidence gap. Usage may be partial on failure; mock counts are synthetic and local cost is unavailable (`null`). No raw page, prompts, responses, server address or credentials are saved.
+
+`finish` and `blocked` are tester decisions. A stop is never an assertion verdict. [Evaluate traces](evaluation.md) separately against matching withheld checks. The restricted controls remove many possible interactions, the fixed order may introduce timing bias, and two repetitions per configuration cannot establish statistical significance, model superiority or human behavior. See [ADR 0009](adr/0009-local-pilot.md).
+
+## Local reference results
+
+We ran the reviewed suite above on the correct synthetic shop using [Qwen2.5-0.5B-Instruct, Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67) (GGUF SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`) and [llama.cpp b13733](https://github.com/ggml-org/llama.cpp/releases/tag/b13733) on Linux x64 with the settings above. The plan revision was `4f8f2c2a18ffb96e5b1bd6ec5bbbf89ebf82ce6737ad0bbc39a8e105e125a5e4`. Each batch had 12 distinct attempts matched to that plan. No sampling seed was fixed. Cost was unavailable.
+
+An initial batch offered cancellation even after the visible button disappeared. Eleven decisions were rejected as invalid, classified as infrastructure failures, and one attempt passed with a `blocked` stop. The provider now offers cancellation only on a pending target. The tester still checks the response independently. We reran the entire schedule after this correction:
+
+| Temperature | Attempts | Tester stop | Checks passed | Reloaded | Input / output tokens | Total duration |
+| ----------- | -------- | ----------- | ------------- | -------- | --------------------- | -------------- |
+| 0           | 6        | 6 blocked   | 6 of 6 runs   | 0        | 2,602 / 78            | 23,919 ms      |
+| 0.6         | 6        | 6 blocked   | 6 of 6 runs   | 4        | 3,557 / 103           | 31,192 ms      |
+
+For each record we checked its planned slot and revision, then passed the attempt ID as the execution ID, the report and the snapshot's assertion digest to `evaluateTester`. The last capture showed UX-1042 Cancelled and UX-1043 Pending in all twelve runs. Only four confirmed that state after a reload. Every tester reported being blocked despite completing the task. This mismatch shows why the tester's stop alone cannot measure task success or explain what a person would find difficult.

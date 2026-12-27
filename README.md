@@ -49,6 +49,8 @@ After installing Chromium as below, run `node src/scripted.ts` to cancel an orde
 
 Run `node --test tests/tester.test.ts` for the [restricted tester demo](docs/tester.md) with deterministic providers and independent Chromium sessions.
 
+The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts from a checkout. CI uses a synthetic suite and deterministic decisions. Local llama.cpp inference requires explicit settings and a separate invocation.
+
 ## Verify changes
 
 Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
