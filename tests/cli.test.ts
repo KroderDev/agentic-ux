@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -11,12 +14,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { experiment, writeSuite } from "./suite.ts";
+import { cancellationSuite, smoke } from "./cancellation.ts";
 import pkg from "../package.json" with { type: "json" };
 
 function cli(...args: string[]) {
   return spawnSync(process.execPath, ["src/cli.ts", ...args], {
     encoding: "utf8",
-    timeout: 5000,
+    timeout: 15000,
+    env: { ...process.env, PILOT_ORIGIN: "" },
   });
 }
 
@@ -33,6 +38,95 @@ function success(...args: string[]) {
   assert.equal(result.stderr, "");
   return JSON.parse(result.stdout);
 }
+
+function cancellation(t: TestContext) {
+  return cancellationSuite(suite(t));
+}
+
+test("mock execution saves private evidence and independently evaluates unfamiliar assertions", (t) => {
+  const root = cancellation(t);
+  const output = join(root, "result");
+  const args = ["run", root, smoke, "mock", output];
+  const result = cli(...args);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout + result.stderr, "");
+  const report = JSON.parse(
+    readFileSync(join(output, "report/report.json"), "utf8"),
+  );
+  assert.equal(report.slots[0].outcome, "unverified");
+  assert.equal(report.slots[0].stop, "finish");
+  invalid(/Run failed/, ...args);
+});
+
+test("run rejects unsupported plans, settings and unsafe output before creating evidence", (t) => {
+  const root = cancellation(t);
+  const output = join(root, "Withheld");
+  symlinkSync(root, join(root, "link"));
+  for (const [id, mode, target] of [
+    ["unknown", "mock", output],
+    [smoke, "llama", output],
+    ["order-cancellation-model-comparison", "ollama", output],
+    [smoke, "mock", join(root, "link/Withheld")],
+    [smoke, "mock", join(root, "assertions/Withheld")],
+  ]) {
+    invalid(/Run failed/, "run", root, id, mode, target);
+    assert.ok(!existsSync(target));
+  }
+});
+
+test("replay requires a fresh report directory separate from batch and suite inputs", (t) => {
+  const root = cancellation(t);
+  const batch = join(root, "batch");
+  mkdirSync(batch);
+  const args = ["replay", root, smoke, batch];
+  const target = join(root, "report");
+  const result = cli(...args, target);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    JSON.parse(readFileSync(join(target, "report.json"), "utf8")).slots[0]
+      .outcome,
+    "absent",
+  );
+  const html = ["html", join(target, "report.json"), join(root, "out.html")];
+  assert.equal(cli(...html).status, 0);
+  invalid(/HTML failed/, ...html);
+  invalid(/HTML failed/, html[0], html[1], join(root, "other.html"), html[1]);
+  for (const path of [target, join(batch, "out"), join(root, "personas/out")])
+    invalid(/Replay failed/, ...args, path);
+});
+
+test("matrix refuses smoke batches without exposing inputs", (t) => {
+  invalid(
+    /Matrix failed/,
+    "matrix",
+    cancellation(t),
+    smoke,
+    "Withheld",
+    "Withheld",
+  );
+});
+
+test("app preserves standalone invalid input and unverified exits", (t) => {
+  const root = suite(t);
+  const config = join(root, "Withheld.json");
+  const args = ["app", "http://127.0.0.1:12345", config];
+  writeFileSync(config, "Withheld");
+  const bad = cli(...args);
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stderr, "Invalid app input\n");
+  const before = { role: "button", name: "Withheld" };
+  writeFileSync(
+    config,
+    JSON.stringify({ version: 1, path: "/", before, after: before }),
+  );
+  const result = spawnSync(process.execPath, ["src/cli.ts", ...args], {
+    encoding: "utf8",
+    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: root },
+  });
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).outcome, "unverified");
+  assert.doesNotMatch(result.stdout + result.stderr, /Withheld/);
+});
 
 test("validate and list report only status and sorted IDs", (t) => {
   const root = suite(t);
@@ -156,6 +250,11 @@ test("invalid arguments fail with usage guidance on stderr", () => {
   for (const args of [
     ["--unknown"],
     ["run"],
+    ["run", ".", "search", "cloud", "out"],
+    ["replay", ".", "", "batch", "out"],
+    ["html", "report.json", "out.html", "second.json", "extra"],
+    ["matrix", ".", "search", "batch"],
+    ["app", "origin", "config", "extra"],
     ["--help", "extra"],
     ["validate"],
     ["plan", "."],
@@ -184,5 +283,7 @@ test("no arguments and help flags show available options", () => {
     assert.equal(result.stderr, "");
     assert.match(result.stdout, /Usage: agentic-ux/);
     assert.match(result.stdout, /--version/);
+    for (const command of ["run", "replay", "html", "matrix", "app"])
+      assert.ok(result.stdout.includes(`agentic-ux ${command} `));
   }
 });
