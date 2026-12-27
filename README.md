@@ -69,6 +69,8 @@ The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts by d
 
 Generate [offline evidence reports](docs/reports.md) from an existing pilot batch to compare observed task success and tester friction in JSON and Markdown.
 
+Use [offline stop diagnosis](docs/diagnose.md) to check whether tester declarations match the order states, which successes persisted through an observed reload and where evidence is missing.
+
 Use [the private HTML view](docs/html.md) to filter planned slots, inspect evidence references and compare compatible reports offline.
 
 Use the [provider matrix](docs/matrix.md) to compare whole-attempt durations, token counters and outcomes across saved batches of the same plan.
