@@ -31,7 +31,11 @@ function yaml(source: string): unknown {
     resolveKnownTags: false,
   });
   if (doc.errors.length || doc.warnings.length) throw new Error("Invalid YAML");
-  return doc.toJS({ maxAliasCount: 0 });
+  try {
+    return doc.toJS({ maxAliasCount: 0 });
+  } catch {
+    throw new Error("Invalid YAML");
+  }
 }
 
 const assertions = schema<{

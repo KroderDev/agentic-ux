@@ -1,29 +1,53 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { writeSuite } from "./suite.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "agentic-ux-"));
+const pnpm = process.env.npm_execpath ?? "pnpm";
 try {
-  execFileSync("pnpm", ["pack", "--pack-destination", cwd]);
+  execFileSync(pnpm, ["pack", "--pack-destination", cwd]);
+  execFileSync("tar", ["-xzf", `agentic-ux-${pkg.version}.tgz`], { cwd });
+  const unpacked = join(cwd, "package");
+  copyFileSync("pnpm-lock.yaml", join(unpacked, "pnpm-lock.yaml"));
+  const store = dirname(
+    execFileSync(pnpm, ["store", "path"], { encoding: "utf8" }).trim(),
+  );
   execFileSync(
-    "npm",
+    pnpm,
     [
       "install",
+      "--prod",
       "--offline",
+      "--frozen-lockfile",
       "--ignore-scripts",
-      "--no-audit",
-      `./agentic-ux-${pkg.version}.tgz`,
+      "--store-dir",
+      store,
     ],
-    { cwd },
+    { cwd: unpacked, stdio: "inherit" },
+  );
+  execFileSync(
+    pnpm,
+    ["add", "--offline", "--ignore-scripts", "agentic-ux@link:./package"],
+    { cwd, stdio: "inherit" },
   );
   const bin = join(cwd, "node_modules/.bin/agentic-ux");
   const options = { cwd, encoding: "utf8" } as const;
   assert.match(execFileSync(bin, ["--help"], options), /Usage: agentic-ux/);
   assert.equal(execFileSync(bin, ["--version"], options), `${pkg.version}\n`);
+  writeSuite(cwd);
+  const plan = execFileSync(bin, ["plan", ".", "search"], options);
+  assert.equal(JSON.parse(plan).runs.length, 12);
   const schemas = join(cwd, "node_modules/agentic-ux/schemas/v1");
   const files = [
     "assertions",
