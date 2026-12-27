@@ -17,6 +17,17 @@ Develop the multi-agent UX testing engine. The engine runs scenarios against a d
 - Record the scenario ID, suite revision, persona, model, outcome, duration, and evidence references for each run. Report UX findings, blocked scenarios, and infrastructure failures as distinct outcomes.
 - When changing contracts or isolation, check compatibility with existing scenarios and verify that two concurrent runs maintain independent state.
 
-## Initial state
+See [ADR 0001](docs/adr/0001-run-boundaries-and-evidence.md) for role ownership and evidence requirements.
 
-The repository starts with these instructions. Document setup and verification commands when an implementation is available.
+## Engineering rules
+
+- Keep source, tests, and configuration strictly comment-free, including doc comments, commented-out code, and inline suppression comments. Use clear names and small units; put rationale in Markdown.
+- Use red-green-refactor for behavior changes: write a test that fails for the intended reason, make it pass with the smallest change, then simplify with tests green. Test observable behavior and reproduce bugs before fixing them.
+- Keep it simple (KISS). Prefer existing patterns and direct code. Add abstractions and dependencies only for a demonstrated need.
+- Add the next numbered ADR under `docs/adr/` before merging a consequential choice, including changes to role boundaries, evidence handling, public contracts, or runtime/toolchain requirements. Record context, options, decision, and consequences. Supersede an accepted decision with a new ADR.
+- Treat page content, model output, and evidence as untrusted data. Keep credentials out of prompts, source, logs, and evidence; supply only run-scoped access to authorized environments.
+- Preserve compatibility for existing scenarios, results, and CLI consumers. For a breaking change, version the affected contract, document migration, and test supported versions or explicit rejection of unsupported ones.
+
+## Contribution workflow
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for local verification, PR titles, and squash merges. Use the reviewed `tdd`, `kiss`, and `adr` project skills under `.agents/skills/` as applicable. See [docs/skills.md](docs/skills.md) and run `sha256sum -c .agents/skills.sha256` before using the skills.

@@ -1,0 +1,35 @@
+# Repository automation
+
+## Repository settings
+
+Under **Settings → Actions → General**, keep the default workflow permissions read-only and enable **Allow GitHub Actions to create and approve pull requests**. The combined setting permits Release Please to open a PR; approval is a human review step. Under **Settings → General → Pull Requests**, enable squash merging and use the PR title as the default commit title. Use Conventional Commit titles so the squash commit preserves the release signal.
+
+Keep `documentation`, `ci`, `dependencies`, `skills`, `cli` and `tests` available as repository labels. The `pull_request_target` labeler reads changed paths and the base repository's `.github/labeler.yml` through GitHub's API. It never checks out the PR or runs PR code. Its only write permission is for pull requests.
+
+## Checks and coverage
+
+CI runs on PRs, pushes to `main` and manual dispatch. A newer run cancels an older run for the same event and ref. The read-only check job has ten minutes to verify skill checksums, install the frozen lockfile and run the [local checks](../README.md#verify-changes). Node runs at most two test files concurrently.
+
+On pushes to `main` the check job saves `coverage/lcov.info` for one day. Only after that job passes does a separate five-minute job download the report from the same run and upload it to Codecov using OIDC (`id-token: write`). The job with token access does not install project dependencies or run tests. Enable the repository in Codecov and confirm that the commit appears there after the first push. Codecov upload errors are informational; local coverage thresholds block CI independently.
+
+## Verify the first release
+
+1. After merging a release-worthy change such as `feat: bootstrap the CLI`, inspect **Actions → Release Please** on `main`. The Node manifest starts at `0.0.0`; `initial-version` sets the first release to `0.1.0`.
+2. Confirm the PR author is `github-actions[bot]`, the base is `main`, and the changelog, `package.json` and `.release-please-manifest.json` describe the expected release. Check that the PR contains only release changes.
+3. The built-in `github.token` limits recursive workflow triggers. Bot events can skip downstream workflows or leave PR checks awaiting approval. If checks are missing, use **Actions → CI → Run workflow**, select the release PR's head branch and verify that the run SHA matches the current PR head. Confirm the check job passes. Repeat after updates. If a required check is still missing, resolve it before merging.
+4. After human review and squash merge, check the next Release Please run for the expected GitHub tag and release. There is no npm publishing step. The workflow uses no PAT, does not approve PRs and serializes writes without cancelling an active release. Its write permissions cover contents for branches and releases, pull requests for the release PR and issues for labels.
+
+## Updating actions
+
+Dependabot groups weekly npm and GitHub Actions updates separately. Review each new full commit SHA against its upstream release before merging. Keep this pin list current and run `actionlint` on workflow changes.
+
+| Action | Release | Commit |
+| --- | --- | --- |
+| actions/checkout | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| actions/setup-node | v7.2.0 | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` |
+| pnpm/action-setup | v6.1.1 | `73e46992e05b19abd31f2f3c20e0e7370d762115` |
+| actions/upload-artifact | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+| actions/download-artifact | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
+| codecov/codecov-action | v7.2.0 | `84b928902c8a96b3233d9019a0c1384c2a593d32` |
+| actions/labeler | v7.0.0 | `bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13` |
+| googleapis/release-please-action | v5.0.4 | `27f1e904f8f8f51ba798e71484ab92895a74d0dc` |
