@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/KroderDev/agentic-ux/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* add native Ollama support to local pilot runs ([#43](https://github.com/KroderDev/agentic-ux/issues/43)) ([c45c2cb](https://github.com/KroderDev/agentic-ux/commit/c45c2cb60a2beaeba18c4b4dab369a9e06189fd5))
+* verify task persistence on a pinned TodoMVC deployment ([#45](https://github.com/KroderDev/agentic-ux/issues/45)) ([1a12126](https://github.com/KroderDev/agentic-ux/commit/1a121269591287865e433e41895442c0ecc8ad31))
+
 ## [0.5.0](https://github.com/KroderDev/agentic-ux/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
