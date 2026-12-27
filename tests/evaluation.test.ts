@@ -293,6 +293,50 @@ test("tester budgets retain their stop code and cannot rescue missing final evid
   );
 });
 
+test("a retry after canceling the wrong order retains the observed failure", () => {
+  const wrong = { target: "pending", other: "cancelled" };
+  const { result } = grade({
+    initial: pending,
+    steps: [
+      { action: "cancel-target", state: wrong },
+      { action: "cancel-target", state: wrong },
+    ],
+    stop: "finish",
+  });
+  assert.equal(result.outcome, "failure");
+  assert.deepEqual(
+    result.observations.map(({ id }) => id),
+    ["initial", "step-1", "step-2"],
+  );
+  assert.deepEqual(
+    result.findings.map(({ verdict }) => verdict),
+    ["failure", "failure"],
+  );
+});
+
+test("canceling both orders on retry confirms a failure even when the target changed", () => {
+  const { result } = grade({
+    initial: pending,
+    steps: [
+      {
+        action: "cancel-target",
+        state: { target: "pending", other: "cancelled" },
+      },
+      {
+        action: "cancel-target",
+        state: { target: "cancelled", other: "cancelled" },
+      },
+    ],
+    stop: "finish",
+  });
+  assert.equal(result.outcome, "failure");
+  assert.equal(result.observations.length, 3);
+  assert.deepEqual(
+    result.findings.map(({ verdict }) => verdict),
+    ["pass", "failure"],
+  );
+});
+
 test("missing UX-1043, ambiguous orders and pre-existing cancellation cannot pass", () => {
   for (const [initial, steps] of [
     [pending, [{ action: "cancel-target", state: { target: "cancelled" } }]],
@@ -305,6 +349,14 @@ test("missing UX-1043, ambiguous orders and pre-existing cancellation cannot pas
     ],
     [{ blocker: "ambiguous-orders" }, []],
     [canceled, []],
+    [{ target: "pending", other: "cancelled" }, completedSteps],
+    [
+      pending,
+      [
+        { action: "reload", state: { target: "pending", other: "cancelled" } },
+        ...completedSteps,
+      ],
+    ],
     [pending, [{ action: "reload", state: canceled }]],
     [undefined, completedSteps],
     [pending, [{ action: "reload", state: null }, ...completedSteps]],

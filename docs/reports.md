@@ -4,6 +4,7 @@ From a Node 24 checkout with dependencies installed, select the reviewed local s
 
 ```sh
 node src/report.ts "$SUITE" "$BATCH" "$PARENT/report"
+node src/report.ts "$SUITE" "$SMOKE_BATCH" "$PARENT/smoke-report" order-cancellation-smoke
 ```
 
 The command needs no browser, model or network. Exit 0 creates `report.json` and `report.md` (0600) in a new directory (0700). Identical inputs produce identical bytes, independent of directory order. Exit 1 prints `Report failed` without input details. Check the paths, permissions and batch; discard any partial output after a write failure and retry with a new destination. Existing destinations are refused.
@@ -12,7 +13,7 @@ Use stable private directories without symlinks or concurrent writers. The comma
 
 ## Reading the report
 
-Version 1 lists all twelve slots in plan order, with six groups by scenario, persona and model slot. Every metric gives a numerator over **planned slots** (two per group, twelve overall). There is no division by observed attempts. Even an empty batch has twelve missing slots; zero-size plans are rejected, so no denominator is zero.
+Use the same optional final experiment ID as the [pilot](pilot.md), defaulting to `order-cancellation`. Version 1 lists every slot in plan order, grouped by scenario, persona and model slot. Every metric uses **planned slots**: twelve overall in the original plan, four in each comparison (two per group), one in mock smoke. Even an empty batch retains every missing slot. Extra directories beyond the selected count are rejected. Match pairs by repetition and include gaps and faults. Different temperatures compare configurations. Never combine experiments, even with the same claimed suite revision.
 
 | Metric                    | Count a slot when                                                                                                                            |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,7 +29,7 @@ The reporter checks position, entire planned run, experiment and suite revision 
 
 ## Verify
 
-`validateReport` in `src/report.ts` checks the standalone JSON shape, expected identities, references, groups and totals. It cannot authenticate evidence; rerun the command against the original inputs to verify outcomes.
+`validateReport` in `src/report.ts` returns normalized v1 data after checking standalone JSON shape, expected identities, caps, references, groups, totals and stop/outcome consistency. For example, `provider-error` cannot yield success, but a tester may declare `blocked` after successful cancellation. A provider fault requires observations through the last completed step. An interrupted browser read may lack its final observation. A completed step at the cap ends the session before another decision. Legacy twelve-slot reports may omit the provider; new nonempty plans require a label. Smoke reports are for setup checks only and cannot be compared. Validation cannot authenticate evidence; rerun the command against the original inputs to verify outcomes. See [ADR 0021](adr/0021-cancellation-plans.md).
 
 ```sh
 node --input-type=module -e 'import { readFileSync } from "node:fs"; import { validateReport } from "./src/report.ts"; validateReport(JSON.parse(readFileSync(process.argv[1], "utf8")))' "$PARENT/report/report.json"

@@ -13,15 +13,17 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { replay, validateReport } from "../src/report.ts";
+import { replay, validateReport, writeReport } from "../src/report.ts";
 import { loadSuite } from "../src/suite.ts";
 import { experiment, writeSuite } from "./suite.ts";
+import { addPlans, models, personas, smoke } from "./cancellation.ts";
+import { example } from "./comparison-example.ts";
 
 const initial = { target: "pending", other: "pending" };
 const cancelled = { target: "cancelled", other: "pending" };
 const secret = "[CANARY](https://example.org)";
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, id = "order-cancellation") {
   const root = mkdtempSync(join(tmpdir(), "reports-"));
   t.after(() => rmSync(root, { recursive: true }));
   const batch = join(root, "batch");
@@ -55,8 +57,9 @@ function fixture(t: TestContext) {
     join(root, "assertions/cancel-order.yaml"),
     `version: 1\nscenario_id: cancel-order\nchecks: [{id: checked, expected: Private}]\nfailure: [No match]\nblocked: [Unavailable]\nevidence: [Screenshot]\n`,
   );
+  addPlans(root);
   const suite = loadSuite(root);
-  const plan = suite.plan("order-cancellation");
+  const plan = suite.plan(id);
   const reviewed = {
     ...suite,
     assertionDigest: () =>
@@ -84,6 +87,147 @@ function fixture(t: TestContext) {
   }
   return { root, batch, reviewed, save, plan };
 }
+
+test("report output names the experiment and rejects drift before writing", (t) => {
+  const { root, batch } = fixture(t, models);
+  const target = join(root, "result");
+  writeReport([root, batch, target, models]);
+  assert.match(
+    readFileSync(join(target, "report.md"), "utf8"),
+    /order-cancellation-model-comparison/,
+  );
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(target, "report.json"), "utf8")),
+    replay(loadSuite(root), batch, models),
+  );
+  const file = join(root, `experiments/${models}.yaml`);
+  writeFileSync(
+    file,
+    readFileSync(file, "utf8").replace(
+      "baseline, comparison",
+      "comparison, baseline",
+    ),
+  );
+  assert.throws(() => writeReport([root, batch, target + "2", models]));
+  assert.throws(() => statSync(target + "2"), { code: "ENOENT" });
+});
+
+test("standalone success requires consistent evidence and a possible stop", (t) => {
+  const { batch, reviewed, save } = fixture(t, smoke);
+  save(1, {
+    initial,
+    steps: [{ action: "cancel-target", state: cancelled }],
+    stop: "finish",
+  });
+  const report = replay(reviewed, batch, smoke);
+  const slot = report.slots[0];
+  for (const change of [
+    ...[
+      "provider-error",
+      "time-limit",
+      "browser-error",
+      "invalid-response",
+      "invalid-usage",
+      "step-limit",
+    ].map((stop) => ({ stop })),
+    { step_count: 0, evidence_refs: slot.evidence_refs.slice(0, 1) },
+    {
+      step_count: 11,
+      evidence_refs: Array.from({ length: 12 }, (_, i) =>
+        i ? `${slot.run_id}-step-${i}` : `${slot.run_id}-initial`,
+      ),
+    },
+  ])
+    assert.throws(() =>
+      validateReport({ ...report, slots: [{ ...slot, ...change }] }),
+    );
+  assert.throws(() => validateReport({ ...report, provider: "ollama" }));
+  const { provider, ...unlabeled } = report;
+  assert.equal(provider, "mock");
+  assert.throws(() => validateReport(unlabeled));
+});
+
+test("a completed last step consumes the budget before a finish decision", () => {
+  const { report } = example();
+  const slot = report.slots[0];
+  slot.step_count = 20;
+  slot.evidence_refs.push(
+    ...Array.from({ length: 19 }, (_, i) => `${slot.run_id}-step-${i + 2}`),
+  );
+  assert.throws(() => validateReport(report));
+  slot.stop = "step-limit";
+  validateReport(report);
+});
+
+test("provider faults require complete observations; browser reads can be interrupted", () => {
+  const { report } = example("a", "infrastructure_failure");
+  const slot = report.slots[0];
+  slot.evidence_refs = [];
+  report.overall.missing_observations.numerator = 1;
+  report.groups[0].metrics.missing_observations.numerator = 1;
+  assert.throws(() => validateReport(report));
+  slot.stop = "browser-error";
+  assert.throws(() => validateReport(report));
+  slot.evidence_refs.push(`${slot.run_id}-initial`);
+  validateReport(report);
+  slot.stop = "provider-error";
+  assert.throws(() => validateReport(report));
+});
+
+test("an unverified trace can lack all references but only interrupted reads can be partial", () => {
+  const { report } = example("a", "unverified");
+  const slot = report.slots[0];
+  slot.evidence_refs.pop();
+  report.overall.missing_observations.numerator = 1;
+  report.groups[0].metrics.missing_observations.numerator = 1;
+  for (const stop of ["provider-error", "finish", "invalid-usage", "blocked"]) {
+    slot.stop = stop;
+    assert.throws(() => validateReport(report));
+  }
+  slot.stop = "time-limit";
+  validateReport(report);
+  slot.evidence_refs = [];
+  slot.stop = "finish";
+  validateReport(report);
+});
+
+test("selected plans retain every slot and reject cross-plan replay", (t) => {
+  for (const [id, count] of [
+    [smoke, 1],
+    [models, 4],
+    [personas, 4],
+  ] as const) {
+    const { batch, reviewed, save } = fixture(t, id);
+    save(count, {
+      initial,
+      steps: [{ action: "cancel-target", state: cancelled }],
+      stop: "blocked",
+    });
+    const report = replay(reviewed, batch, id);
+    assert.equal(report.experiment_id, id);
+    assert.deepEqual(report.overall.success, {
+      numerator: 1,
+      denominator: count,
+    });
+    assert.equal(report.overall.missing_observations.numerator, count - 1);
+    assert.equal(report.slots[count - 1].outcome, "pass");
+    assert.equal(report.groups.length, count === 1 ? 1 : 2);
+    assert.deepEqual(
+      validateReport(JSON.parse(JSON.stringify(report))),
+      report,
+    );
+    assert.throws(() => replay(reviewed, batch));
+    assert.throws(() =>
+      replay(reviewed, batch, id === models ? personas : models),
+    );
+    assert.throws(() =>
+      validateReport({
+        ...report,
+        experiment_id: id === models ? personas : models,
+      }),
+    );
+  }
+});
 
 test("saved replay counts task success independently of tester friction and retains missing slots", (t) => {
   const { batch, reviewed, save, plan } = fixture(t);

@@ -53,6 +53,37 @@ function run(
   }
 }
 
+test("the one-attempt smoke plan cannot be compared with itself", () => {
+  const input = example();
+  input.report.experiment_id = "order-cancellation-smoke";
+  input.report.slots.length = 1;
+  input.report.groups.length = 1;
+  for (const metrics of [
+    input.report.overall,
+    input.report.groups[0].metrics,
+  ]) {
+    for (const metric of Object.values(metrics)) metric.denominator = 1;
+    metrics.success.numerator = 1;
+  }
+  Object.assign(input.report, { provider: "mock" });
+  run(input, input, 2);
+});
+
+test("different experiments cannot compare even with matching claimed revisions", () => {
+  const baseline = example();
+  baseline.report.experiment_id = "order-cancellation-model-comparison";
+  baseline.report.slots.length = 4;
+  baseline.report.groups.length = 2;
+  for (const metric of Object.values(baseline.report.overall))
+    metric.denominator = 4;
+  baseline.report.overall.success.numerator = 4;
+  const candidate = example("b");
+  Object.assign(baseline.report, { provider: "mock" });
+  Object.assign(candidate.report, { provider: "mock" });
+  run(baseline, baseline, 0);
+  run(baseline, candidate, 2);
+});
+
 test("provider comparisons require matching labels or two historical reports", () => {
   const baseline = example();
   const candidate = example("b");

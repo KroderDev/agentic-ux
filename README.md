@@ -51,7 +51,7 @@ Run `node src/reference-matrix.ts ../ux-test-suite` with the [reviewed suite](do
 
 Run `node --test tests/tester.test.ts` for the [restricted tester demo](docs/tester.md) with deterministic providers and independent Chromium sessions.
 
-The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts from a checkout. CI uses a synthetic suite and deterministic decisions. Local inference with llama.cpp or [Ollama](docs/pilot.md#ollama) requires explicit settings and a separate invocation.
+The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts by default. Choose a one-attempt mock smoke check or a four-attempt persona or model configuration comparison with the optional experiment ID. CI uses a synthetic suite and deterministic decisions. Local inference with llama.cpp or [Ollama](docs/pilot.md#ollama) requires explicit settings and a separate invocation.
 
 Generate [offline evidence reports](docs/reports.md) from an existing pilot batch to compare observed task success and tester friction in JSON and Markdown.
 

@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { dirname, join, parse, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { expectedPlan, reviewedPlan, smoke } from "./cancellation.ts";
 import { evaluateTester } from "./evaluation.ts";
 import { loadSuite } from "./suite.ts";
 
@@ -77,32 +78,8 @@ function metrics(slots: Slot[]) {
 
 const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
 
-function identity(suite_revision: string, i: number) {
-  const personas = [
-    "novice-shopper",
-    "experienced-shopper",
-    "exploratory-shopper",
-  ];
-  return {
-    suite_revision,
-    run_id: `${suite_revision}-${i + 1}`,
-    scenario_id: "cancel-order",
-    persona_id: personas[Math.floor(i / 4)],
-    model: i % 4 < 2 ? "baseline" : "comparison",
-    repetition: (i % 2) + 1,
-  };
-}
-
-export function replay(suite: Suite, batch: string) {
-  const plan = suite.plan("order-cancellation");
-  if (
-    plan.runs.length !== 12 ||
-    plan.runs.some(
-      (run) =>
-        run.budget.max_steps !== 20 || run.budget.timeout_seconds !== 180,
-    )
-  )
-    throw Error("Unsupported pilot");
+export function replay(suite: Suite, batch: string, experimentId?: string) {
+  const plan = reviewedPlan(suite, experimentId);
   const slots: Slot[] = plan.runs.map(({ budget, ...run }) => ({
     ...run,
     suite_revision: plan.suite_revision,
@@ -116,7 +93,7 @@ export function replay(suite: Suite, batch: string) {
   let revision: string | undefined;
   let provider: string | undefined;
   const temperatures = new Map<string, number>();
-  for (const name of entries(batch, 12)) {
+  for (const name of entries(batch, slots.length)) {
     if (!/^run-[a-zA-Z0-9_-]+$/.test(name)) throw Error("Unexpected entry");
     const file = join(directory(join(batch, name)), "run.json");
     checkSize(file);
@@ -144,7 +121,7 @@ export function replay(suite: Suite, batch: string) {
       !Number.isSafeInteger(duration_ms) ||
       duration_ms < 0 ||
       !Array.isArray(report?.steps) ||
-      report.steps.length > 20
+      report.steps.length > plan.runs[entry.position - 1].budget.max_steps
     )
       throw Error("Invalid attempt");
     revision ??= model_revision;
@@ -186,10 +163,14 @@ export function replay(suite: Suite, batch: string) {
       evidence_refs: result.observations.map((o) => o.evidence_ref),
     });
   }
-  return validateReport(summarize(plan.suite_revision, slots, provider));
+  return validateReport(summarize(plan, slots, provider));
 }
 
-function summarize(suite_revision: string, slots: Slot[], provider?: string) {
+function summarize(
+  { experiment_id, suite_revision }: ReturnType<typeof expectedPlan>,
+  slots: Slot[],
+  provider?: string,
+) {
   const groups = [];
   for (const members of Map.groupBy(
     slots,
@@ -200,7 +181,7 @@ function summarize(suite_revision: string, slots: Slot[], provider?: string) {
   }
   return {
     version: 1,
-    experiment_id: "order-cancellation",
+    experiment_id,
     ...(provider === undefined ? {} : { provider }),
     suite_revision,
     overall: metrics(slots),
@@ -209,36 +190,65 @@ function summarize(suite_revision: string, slots: Slot[], provider?: string) {
   };
 }
 
+const errors = [
+  "provider-error",
+  "invalid-response",
+  "invalid-usage",
+  "browser-error",
+];
 const stops = [
   "blocked",
   "finish",
   "step-limit",
   "token-limit",
   "time-limit",
-  "provider-error",
-  "invalid-response",
-  "invalid-usage",
-  "browser-error",
-];
-const outcomes = [
-  "pass",
-  "failure",
-  "blocked",
-  "infrastructure_failure",
-  "unverified",
+  ...errors,
 ];
 
+function consistent(
+  outcome: string,
+  stop: string,
+  steps: number,
+  references: number,
+  limit: number,
+) {
+  const interrupted = stop === "browser-error" || stop === "time-limit";
+  if (steps === limit && stop !== "step-limit" && !interrupted) return false;
+  if (steps === limit && interrupted && references > steps) return false;
+  if (outcome === "unverified")
+    return (
+      references === 0 ||
+      references === steps + 1 ||
+      (interrupted && references === steps)
+    );
+  if (errors.includes(stop))
+    return (
+      outcome === "infrastructure_failure" &&
+      (references === steps + 1 ||
+        (stop === "browser-error" && references === steps))
+    );
+  if (stop === "time-limit" || references !== steps + 1) return false;
+  return (
+    outcome === "blocked" ||
+    outcome === "failure" ||
+    (outcome === "pass" && steps > 0)
+  );
+}
+
 export function validateReport(value: unknown) {
-  const { suite_revision, slots, provider } = value as ReturnType<
-    typeof summarize
-  >;
+  const { experiment_id, suite_revision, slots, provider } =
+    value as ReturnType<typeof summarize>;
+  const plan = expectedPlan(experiment_id, suite_revision);
   if (
     (provider !== undefined &&
       !["mock", "llama", "ollama"].includes(provider)) ||
+    (experiment_id === smoke &&
+      provider !== undefined &&
+      provider !== "mock") ||
     typeof suite_revision !== "string" ||
     !/^[a-f0-9]{64}$/.test(suite_revision) ||
     !Array.isArray(slots) ||
-    slots.length !== 12
+    slots.length !== plan.runs.length
   )
     throw Error("Invalid report");
   const ids = new Set<string>();
@@ -247,10 +257,10 @@ export function validateReport(value: unknown) {
       { attempt_id, duration_ms, step_count, outcome, stop, evidence_refs },
       i,
     ) => {
-      const run = identity(suite_revision, i);
+      const { budget, ...run } = plan.runs[i];
       if (
         !Array.isArray(evidence_refs) ||
-        evidence_refs.length > 21 ||
+        evidence_refs.length > budget.max_steps + 1 ||
         evidence_refs.some(
           (ref, n) =>
             ref !== `${run.run_id}-${n === 0 ? "initial" : `step-${n}`}`,
@@ -277,17 +287,25 @@ export function validateReport(value: unknown) {
           step_count === null ||
           !Number.isInteger(step_count) ||
           step_count < 0 ||
-          step_count > 20 ||
+          step_count > budget.max_steps ||
           evidence_refs.length > step_count + 1 ||
           !stop ||
           !stops.includes(stop) ||
-          !outcomes.includes(outcome)
+          (stop === "step-limit" && step_count !== budget.max_steps) ||
+          !consistent(
+            outcome,
+            stop,
+            step_count,
+            evidence_refs.length,
+            budget.max_steps,
+          )
         )
           throw Error("Invalid slot");
         ids.add(attempt_id);
       }
       return {
         ...run,
+        suite_revision,
         attempt_id,
         duration_ms,
         step_count,
@@ -297,7 +315,12 @@ export function validateReport(value: unknown) {
       };
     },
   );
-  const expected = summarize(suite_revision, checked, provider);
+  if (
+    experiment_id !== "order-cancellation" &&
+    ids.size > 0 !== (provider !== undefined)
+  )
+    throw Error("Invalid provider label");
+  const expected = summarize(plan, checked, provider);
   if (!isDeepStrictEqual(value, expected)) throw Error("Inconsistent report");
   return expected;
 }
@@ -311,6 +334,8 @@ function markdown(report: ReturnType<typeof replay>) {
   }
   return [
     "# Order cancellation",
+    "",
+    `Experiment: \`${report.experiment_id}\``,
     "",
     `Suite revision: \`${report.suite_revision}\``,
     "",
@@ -337,7 +362,13 @@ function markdown(report: ReturnType<typeof replay>) {
   ].join("\n");
 }
 
-function main([root, batch, target, extra]: string[]) {
+export function writeReport([
+  root,
+  batch,
+  target,
+  experimentId,
+  extra,
+]: string[]) {
   if (!root || !batch || !target || extra !== undefined)
     throw Error("Invalid arguments");
   const suiteRoot = directory(root);
@@ -348,7 +379,7 @@ function main([root, batch, target, extra]: string[]) {
       throw Error("Output inside suite inputs");
     for (const name of entries(path, 128)) checkSize(join(path, name));
   }
-  const report = replay(loadSuite(suiteRoot), batch);
+  const report = replay(loadSuite(suiteRoot), batch, experimentId);
   directory(dirname(output));
   if (output.startsWith(resolve(batch) + sep))
     throw Error("Output inside batch");
@@ -364,7 +395,7 @@ function main([root, batch, target, extra]: string[]) {
 
 if (import.meta.main) {
   try {
-    main(process.argv.slice(2));
+    writeReport(process.argv.slice(2));
   } catch {
     console.error("Report failed");
     process.exitCode = 1;

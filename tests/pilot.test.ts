@@ -17,6 +17,7 @@ import { text } from "node:stream/consumers";
 import { test, type TestContext } from "node:test";
 import { runPilot } from "../src/pilot.ts";
 import { loadSuite } from "../src/suite.ts";
+import { addPlans, models, personas, smoke } from "./cancellation.ts";
 
 const experiment = `version: 1
 id: order-cancellation
@@ -110,6 +111,39 @@ test("unsupported matrices, settings and budgets fail before creating artifacts"
   assert.equal(result.stdout, "");
 });
 
+test("smoke is mock only and smaller plans reject drift before setup", async (t) => {
+  const { root, output } = fixture(t);
+  addPlans(root);
+  const env = {
+    PILOT_MODEL: "local-test",
+    PILOT_ORIGIN: "http://127.0.0.1:11434",
+    PILOT_REVISION: "b".repeat(64),
+    PILOT_BASELINE: "0",
+    PILOT_COMPARISON: "0.6",
+  };
+  for (const mode of ["ollama", "llama"])
+    await assert.rejects(runPilot([mode, root, output, smoke], env));
+  for (const [id, from, to] of [
+    [smoke, "10", "11"],
+    [smoke, "90", "91"],
+    [smoke, "baseline", "comparison"],
+    [models, "baseline, comparison", "comparison, baseline"],
+    [
+      personas,
+      "novice-shopper, experienced-shopper",
+      "experienced-shopper, novice-shopper",
+    ],
+    [personas, "repetitions: 2", "repetitions: 1"],
+  ]) {
+    addPlans(root);
+    const file = join(root, `experiments/${id}.yaml`);
+    writeFileSync(file, readFileSync(file, "utf8").replace(from, to));
+    loadSuite(root).plan(id);
+    await assert.rejects(runPilot(["mock", root, output, id], {}));
+  }
+  assert(!readdirSync(root).includes("output"));
+});
+
 test("Ollama uses fresh native chat requests and records the selected slot", async (t) => {
   const { root, output } = fixture(t);
   const requests: string[] = [];
@@ -173,41 +207,51 @@ test("Ollama uses fresh native chat requests and records the selected slot", asy
   }
 });
 
-test("all twelve mock attempts start fresh and retain only private projected traces", async (t) => {
-  const { root, output } = fixture(t);
-  const plan = loadSuite(root).plan("order-cancellation");
-  await runPilot(["mock", root, output], {});
-  const ids = new Set();
-  const directories = readdirSync(output);
-  assert.equal(directories.length, 12);
-  for (const directory of directories) {
-    const dir = join(output, directory);
-    assert.equal(statSync(dir).mode & 0o077, 0);
-    const path = join(dir, "run.json");
-    assert.equal(statSync(path).mode & 0o077, 0);
-    const raw = readFileSync(path, "utf8");
-    assert.doesNotMatch(
-      raw,
-      /Private|Browse|synthetic order|http:|Bearer|verdict/,
-    );
-    const entry = JSON.parse(raw);
-    assert.deepEqual(entry.planned, plan.runs[entry.position - 1]);
-    assert.equal(entry.suite_revision, plan.suite_revision);
-    assert.equal(entry.cost, null);
-    assert(entry.duration_ms > 0);
-    assert.equal(entry.configuration, "mock-v1");
-    ids.add(entry.attempt_id);
-    const state = { target: "cancelled", other: "pending" };
-    assert.deepEqual(entry.report, {
-      initial: { target: "pending", other: "pending" },
-      steps: [
-        { action: "cancel-target", state },
-        { action: "reload", state },
-      ],
-      stop: "finish",
-      usage: { input: 3, output: 3 },
-    });
-  }
-  assert.equal(ids.size, 12);
-  await assert.rejects(runPilot(["mock", root, output], {}));
-});
+for (const [id, count] of [
+  ["order-cancellation", 12],
+  [smoke, 1],
+  [models, 4],
+  [personas, 4],
+] as const)
+  test(`${id} mock attempts start fresh and retain only private projected traces`, async (t) => {
+    const { root, output } = fixture(t);
+    addPlans(root);
+    const plan = loadSuite(root).plan(id);
+    const args = ["mock", root, output];
+    if (count !== 12) args.push(id);
+    await runPilot(args, {});
+    const ids = new Set();
+    const directories = readdirSync(output);
+    assert.equal(directories.length, count);
+    for (const directory of directories) {
+      const dir = join(output, directory);
+      assert.equal(statSync(dir).mode & 0o077, 0);
+      const path = join(dir, "run.json");
+      assert.equal(statSync(path).mode & 0o077, 0);
+      const raw = readFileSync(path, "utf8");
+      assert.doesNotMatch(
+        raw,
+        /Private|Browse|synthetic order|http:|Bearer|verdict/,
+      );
+      const entry = JSON.parse(raw);
+      assert.deepEqual(entry.planned, plan.runs[entry.position - 1]);
+      assert.equal(entry.experiment_id, id);
+      assert.equal(entry.suite_revision, plan.suite_revision);
+      assert.equal(entry.cost, null);
+      assert(entry.duration_ms > 0);
+      assert.equal(entry.configuration, "mock-v1");
+      ids.add(entry.attempt_id);
+      const state = { target: "cancelled", other: "pending" };
+      assert.deepEqual(entry.report, {
+        initial: { target: "pending", other: "pending" },
+        steps: [
+          { action: "cancel-target", state },
+          { action: "reload", state },
+        ],
+        stop: "finish",
+        usage: { input: 3, output: 3 },
+      });
+    }
+    assert.equal(ids.size, count);
+    await assert.rejects(runPilot(args, {}));
+  });
