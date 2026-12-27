@@ -124,5 +124,8 @@ export function loadSuite(root: string) {
       },
     };
   }
-  return { list, plan, brief };
+  function assertionDigest(scenarioId: string) {
+    return hashes.get(`assertions/${scenarioId}.yaml`);
+  }
+  return { list, plan, brief, assertionDigest };
 }
