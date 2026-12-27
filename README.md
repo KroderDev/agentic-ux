@@ -55,6 +55,10 @@ The [order-cancellation pilot](docs/pilot.md) runs twelve isolated attempts from
 
 Generate [offline evidence reports](docs/reports.md) from an existing pilot batch to compare observed task success and tester friction in JSON and Markdown.
 
+## Browser diagnostics
+
+Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
+
 ## Verify changes
 
 Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The packaged CLI needs no browser.
