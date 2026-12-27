@@ -110,5 +110,19 @@ export function loadSuite(root: string) {
     personas: [...personas.keys()].sort(),
     experiments: [...experiments.keys()].sort(),
   };
-  return { list, plan };
+  function brief(scenarioId: string, personaId: string) {
+    const scenario = scenarios.get(scenarioId)?.sections;
+    const persona = personas.get(personaId)?.sections;
+    if (!scenario || !persona) throw Error("Unknown scenario or persona");
+    return {
+      objective: scenario.Objective,
+      startingPoint: scenario["Starting point"],
+      persona: {
+        experience: persona.Experience,
+        expectations: persona.Expectations,
+        behavior: persona.Behavior,
+      },
+    };
+  }
+  return { list, plan, brief };
 }
