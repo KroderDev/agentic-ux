@@ -1,0 +1,28 @@
+{
+  "name": "agentic-ux",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "agentic-ux": "dist/cli.js"
+  },
+  "files": [
+    "dist/cli.js"
+  ],
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit && prettier --check src tests package.json tsconfig*.json && pnpm test",
+    "test": "node --test --test-concurrency=2 tests/cli.test.ts",
+    "test:coverage": "mkdir -p coverage && node --test --test-concurrency=2 --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/cli.test.ts",
+    "smoke": "pnpm build && node tests/smoke.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "prettier": "3.8.1",
+    "typescript": "6.0.3"
+  }
+}
