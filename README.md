@@ -65,6 +65,8 @@ Follow the [installation and review guide](docs/execution-skills.md) to copy eit
 
 ## Browser diagnostics
 
+Run `node src/todomvc.ts ../ux-test-suite "$dist"` after [downloading the pinned TodoMVC distribution](docs/todomvc.md). Offline Chromium sessions check which task changed and whether the list survives a refresh at 390 and 1280 CSS pixels.
+
 Run `node src/layout.ts` for the [layout lab](docs/layout.md). It compares stable and delayed content at 390 and 1280 CSS pixels, records target geometry and horizontal overflow, and excludes shifts close to a click from the lab score.
 
 Run `node src/keyboard.ts` for [keyboard and accessible name checks](docs/keyboard.md). The probe follows focus with Tab and Shift+Tab and verifies activation with Enter. The report distinguishes violations, inconclusive observations and unavailable checks.
