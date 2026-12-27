@@ -8,6 +8,12 @@ export interface BrowserUI {
   reload(): Promise<void>;
 }
 
+type Field = "Navy quantity" | "Search catalog";
+export interface ProbeFields {
+  value(name: Field): Promise<string>;
+  fill(name: Field, value: string): Promise<void>;
+}
+
 interface Options {
   origin: string;
   artifactRoot: string;
@@ -64,7 +70,7 @@ async function safely<T>(action: () => Promise<T>) {
   }
 }
 
-function controls(page: Page, origin: string): BrowserUI {
+function controls(page: Page, origin: string) {
   function action<T>(perform: () => Promise<T>) {
     return safely(async () => {
       if (!authorized(page.url(), origin)) throw new Error("Unauthorized page");
@@ -73,7 +79,26 @@ function controls(page: Page, origin: string): BrowserUI {
       return result;
     });
   }
-  return Object.freeze<BrowserUI>({
+  function field(name: Field) {
+    if (name !== "Navy quantity" && name !== "Search catalog")
+      throw Error("Invalid field");
+    return page
+      .getByRole("textbox", { name, exact: true })
+      .filter({ visible: true });
+  }
+  const fields = Object.freeze<ProbeFields>({
+    value: (name) => action(() => field(name).inputValue()),
+    fill: (name, value) =>
+      action(() => {
+        if (
+          typeof value !== "string" ||
+          !(name === "Navy quantity" ? /^\d$/ : /^[a-z ]{1,40}$/).test(value)
+        )
+          throw Error("Invalid entry");
+        return field(name).fill(value);
+      }),
+  });
+  const ui = Object.freeze<BrowserUI>({
     read: () => action(() => page.locator("body:visible").innerText()),
     click: (role, name) =>
       action(async () => {
@@ -91,6 +116,7 @@ function controls(page: Page, origin: string): BrowserUI {
         await page.reload();
       }),
   });
+  return { ui, fields };
 }
 
 async function open(
@@ -125,7 +151,11 @@ export function createBrowserAdapter({
     throw new Error("Unauthorized origin");
   return async function run<T>(
     { startUrl, token, signal, timeoutMs = 180000 }: Run,
-    coordinate: (session: { ui: BrowserUI; artifactDir: string }) => Promise<T>,
+    coordinate: (session: {
+      ui: BrowserUI;
+      fields: ProbeFields;
+      artifactDir: string;
+    }) => Promise<T>,
   ): Promise<T> {
     if (!authorized(startUrl, target.origin))
       throw new Error("Unauthorized start URL");
@@ -155,9 +185,9 @@ export function createBrowserAdapter({
       }),
     );
     const session = safely(async () => {
-      const ui = await open(await launch, target.origin, startUrl, token);
+      const controls = await open(await launch, target.origin, startUrl, token);
       const artifactDir = await mkdtemp(join(artifactRoot, "run-"));
-      return { ui, artifactDir };
+      return { ...controls, artifactDir };
     });
     try {
       const ready = await Promise.race([session, stopped.promise]);

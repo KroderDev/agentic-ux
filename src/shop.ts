@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { fixture, type FixtureVariant } from "./fixtures.ts";
 
 export type ShopVariant =
   | "correct"
@@ -10,7 +11,11 @@ export type ShopVariant =
   | "wrong-order"
   | "blocked";
 type Session = { startUrl: string; token: string };
-type Customer = { variant: ShopVariant; cancelled: Set<string> };
+type Customer = {
+  variant: ShopVariant | FixtureVariant;
+  cancelled: Set<string>;
+  page: ReturnType<typeof fixture>;
+};
 const orders = [
   { id: "UX-1042", description: "Canvas tote bag — natural" },
   { id: "UX-1043", description: "Canvas tote bag — sand" },
@@ -52,10 +57,25 @@ function ordersPage(customer: Customer, submitted: boolean) {
 
 export async function startShop() {
   const customers = new Map<string, Customer>();
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const customer = customers.get(req.headers.authorization ?? "");
     if (!customer || customer.variant === "blocked")
       return html(res, 401, "<h1>Sign in required</h1>");
+    if (customer.page) {
+      let body = "";
+      try {
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 128) return html(res, 413, "Too large");
+        }
+      } catch {
+        return res.destroy();
+      }
+      const page = customer.page(req.method, req.url, body);
+      return page
+        ? html(res, 200, page)
+        : html(res, 404, "<h1>Page not found</h1>");
+    }
     if (req.method === "GET" && req.url === "/")
       return html(res, 200, ordersPage(customer, false));
     const order = orders.find((_, index) => req.url === cancelPath(index));
@@ -80,13 +100,17 @@ export async function startShop() {
   return {
     origin,
     async withSession<T>(
-      variant: ShopVariant,
+      variant: ShopVariant | FixtureVariant,
       coordinate: (session: Session) => Promise<T>,
     ): Promise<T> {
       if (!server.listening) throw new Error("Shop is closed");
       const token = randomUUID();
       const authorization = `Bearer ${token}`;
-      customers.set(authorization, { variant, cancelled: new Set() });
+      customers.set(authorization, {
+        variant,
+        cancelled: new Set(),
+        page: fixture(variant),
+      });
       try {
         return await coordinate({ startUrl: `${origin}/`, token });
       } finally {

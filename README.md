@@ -43,9 +43,11 @@ Invalid inputs, unknown experiments and plans exceeding 10,000 runs exit 1 with 
 
 ## Reference shop
 
-The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for testing order cancellation with the isolated browser. The guide describes its controls, fixture lifecycle and local verification commands.
+The checkout includes a [synthetic loopback shop](docs/reference-shop.md) for isolated browser sessions. The guide describes the cancellation controls, fixture lifecycle and local verification commands.
 
 After installing Chromium as below, run `node src/scripted.ts` to cancel an order and record both statuses before and after reloading. See the [scripted runner guide](docs/scripted.md) for variants, limits and private evidence. No model keys are required.
+
+Run `node src/reference-matrix.ts ../ux-test-suite` with the [reviewed suite](docs/reference-matrix.md) to compare clean and defective versions of cancellation, search, cart correction, returns navigation and email preferences. The JSON report links each finding to a browser observation and lists checks missing evidence.
 
 Run `node --test tests/tester.test.ts` for the [restricted tester demo](docs/tester.md) with deterministic providers and independent Chromium sessions.
 
