@@ -12,6 +12,7 @@
     "dist/cancellation.js",
     "dist/cli.js",
     "dist/contracts.js",
+    "dist/diagnose.js",
     "dist/evaluation.js",
     "dist/fixtures.js",
     "dist/html.js",

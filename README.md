@@ -1,20 +1,28 @@
 # agentic-ux
 
-Plan UX experiments, run isolated Chromium sessions against the synthetic shop and review the evidence offline. The installed CLI also checks an authorized local app and compares measured provider usage across saved batches.
+Plan UX experiments, run isolated Chromium sessions against the synthetic shop and review the evidence offline. The installed CLI can also run a browser journey against an authorized local app and compare the final view across two revisions.
 
 ## Run one experiment
 
-Use Node.js 24 and an empty POSIX project. Download `agentic-ux-0.7.0.tgz` and `SHA256SUMS` from the [GitHub release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.7.0). Check the archive before installing it. Set `SUITE` to a trusted checkout of [ux-test-suite](https://github.com/KroderDev/ux-test-suite) outside the project.
+Use Node.js 24 and an empty POSIX project. Download `agentic-ux-0.8.0.tgz` and `SHA256SUMS` from the [GitHub release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.8.0). Check the archive before installing it. Set `SUITE` to a trusted checkout of [ux-test-suite](https://github.com/KroderDev/ux-test-suite) outside the project.
 
 ```sh
 sha256sum --check --strict SHA256SUMS &&
   npm init -y &&
-  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.7.0.tgz &&
+  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.8.0.tgz &&
   ./node_modules/.bin/playwright install --only-shell chromium &&
   ./node_modules/.bin/agentic-ux run "$SUITE" order-cancellation-smoke mock ./first-run
 ```
 
-Open `first-run/report/report.html` locally. Look for a verified pass and a `finish` stop in the single planned slot. Keep `first-run` private and use a new directory for each run. The mock checks the workflow without model credentials. See the [CLI guide](https://github.com/KroderDev/agentic-ux/blob/v0.7.0/docs/cli.md) for installation requirements, exit codes, the larger plans, local providers, offline replay and app checks.
+Open `first-run/report/report.html` locally. Look for a verified pass and a `finish` stop in the single planned slot. Keep `first-run` private and use a new directory for each run. The mock checks the workflow without model credentials.
+
+Inspect the recorded stop and the observed order state offline:
+
+```sh
+./node_modules/.bin/agentic-ux diagnose "$SUITE" order-cancellation-smoke ./first-run/batch
+```
+
+`pass_after_reload` counts only successes with a matching final reload. Keep this diagnosis private. See the [CLI guide](https://github.com/KroderDev/agentic-ux/blob/v0.8.0/docs/cli.md) for installation requirements, exit codes, larger plans, local providers, offline replay and app checks.
 
 ## Build from source
 
@@ -99,7 +107,7 @@ Run `node src/keyboard.ts` for [keyboard and accessible name checks](docs/keyboa
 
 ## Verify changes
 
-Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The installed `run` and `app` commands use Chromium. Planning and offline review work without the browser binary.
+Install the matching Chromium headless shell for tests with `pnpm exec playwright install --only-shell chromium` after installing dependencies. Repeat after Playwright updates. On Linux, CI includes `--with-deps` to install system libraries. The installed `run`, `app` and `visual` commands use Chromium. Planning and offline review work without the browser binary.
 
 - `pnpm check` runs strict TypeScript checks, Prettier and all tests, including [browser isolation](docs/adr/0005-isolated-browser.md) against synthetic loopback servers.
 - `pnpm test:coverage` writes `coverage/lcov.info` and enforces 95% line, 90% branch and 90% function coverage for `src/`.

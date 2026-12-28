@@ -36,7 +36,9 @@ tar -tzf "$assets/$archive"
 (cd "$assets" && sha256sum "$archive" > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
 ```
 
-Stop on any error. Review the inventory against the package allowlist and the smoke test. Rebuild from the same source in another fresh directory and require identical archive bytes. Exercise the first archive in an empty consumer project following the [CLI guide](cli.md). Check the installed version, the browser smoke plan and the offline replay. Upload only the verified archive and the single-line GNU checksum file, without overwriting any existing assets:
+Stop on any error. Review the inventory against the package allowlist and the smoke test. Rebuild from the same source in another fresh directory and require identical archive bytes. Exercise the first archive in an empty consumer project following the [CLI guide](cli.md). Check the installed version, the browser smoke plan, offline replay and `diagnose` on the recorded batch.
+
+For v0.8.0, exercise `app` and `visual` with the [book finder controls](https://github.com/KroderDev/ux-test-suite/blob/8c75205d8bccdb3e408902251c567050f9acecd3/docs/book-finder.md). Use separate, explicitly authorized loopback servers for each revision. Verify identical views for two working instances, a change only at 390 pixels for the restyled instance and unavailable views for the broken journey. Keep the checks local and retain no screenshots. Upload only the verified archive and the single-line GNU checksum file, without overwriting any existing assets:
 
 ```sh
 gh release upload "v$version" "$assets/$archive" "$assets/SHA256SUMS"

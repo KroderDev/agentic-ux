@@ -1,21 +1,37 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   copyFileSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import pkg from "../package.json" with { type: "json" };
 import { writeSuite } from "./suite.ts";
 import { cancellationSuite, smoke } from "./cancellation.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "agentic-ux-"));
 const pnpm = process.env.npm_execpath ?? "pnpm";
+
+async function serve(server: Server) {
+  server.on("request", (_, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<button onclick="this.textContent='Saved'">Withheld</button>`);
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  return `http://127.0.0.1:${address.port}`;
+}
+
 try {
   execFileSync(pnpm, ["pack", "--pack-destination", cwd]);
   const archive = `agentic-ux-${pkg.version}.tgz`;
@@ -29,7 +45,26 @@ try {
   const inventory = [
     "package.json",
     "README.md",
-    ...pkg.files.filter((path) => /^dist\/[a-z-]+\.js$/.test(path)),
+    ...[
+      "app",
+      "browser",
+      "cancellation",
+      "cli",
+      "contracts",
+      "diagnose",
+      "evaluation",
+      "fixtures",
+      "html",
+      "llama",
+      "matrix",
+      "pilot",
+      "report",
+      "scripted",
+      "shop",
+      "suite",
+      "tester",
+      "visual",
+    ].map((name) => `dist/${name}.js`),
     ...["SHA256SUMS", ...files].map((path) => `schemas/v1/${path}`),
   ].map((path) => `package/${path}`);
   const entries = execFileSync("tar", ["-tzf", archive], {
@@ -93,6 +128,16 @@ try {
   assert.doesNotMatch(missing.stderr, /Withheld|\/tmp/);
   assert.equal(spawnSync(bin, [...run, "bad", "extra"], offline).status, 2);
   assert.equal(execFileSync(bin, [...run, "first"], options), "");
+  const diagnose = ["diagnose", ".", smoke];
+  const diagnosis = JSON.parse(
+    execFileSync(bin, [...diagnose, "first/batch"], offline),
+  );
+  assert.equal(diagnosis.version, 1);
+  assert.equal(diagnosis.slots[0].stop, "finish");
+  const badBatch = spawnSync(bin, [...diagnose, "Withheld/missing"], offline);
+  assert.equal(badBatch.status, 1);
+  assert.equal(badBatch.stdout, "");
+  assert.equal(badBatch.stderr, "Diagnosis failed\n");
   const repeat = spawnSync(bin, [...run, "first"], offline);
   assert.equal(repeat.status, 1);
   assert.equal(repeat.stderr, "Run failed\n");
@@ -110,6 +155,52 @@ try {
     assert.equal(text, read(`second/${file}`));
     assert.doesNotMatch(text, /Withheld|\/tmp/);
   }
+  const file = "Withheld.json";
+  const before = { role: "button", name: "Withheld" };
+  writeFileSync(
+    join(cwd, file),
+    JSON.stringify({
+      version: 2,
+      path: "/",
+      before,
+      steps: [{ action: "activate", target: before }],
+      after: { role: "button", name: "Saved" },
+    }),
+  );
+  await using baseline = createServer();
+  await using candidate = createServer();
+  const a = await serve(baseline);
+  const b = await serve(candidate);
+  const execute = (...args: string[]) =>
+    promisify(execFile)(bin, args, options);
+  const app = await execute("app", a, file);
+  assert.equal(app.stderr, "");
+  assert.deepEqual(JSON.parse(app.stdout), {
+    version: 2,
+    outcome: "pass",
+    evidence: {
+      before: true,
+      completed_steps: 1,
+      afterChecked: true,
+      after: true,
+    },
+  });
+  await assert.rejects(execute("visual", a, a, file), {
+    code: 2,
+    stdout: "",
+    stderr: "Invalid visual input\n",
+  });
+  const visual = await execute("visual", a, b, file);
+  assert.equal(visual.stderr, "");
+  assert.deepEqual(JSON.parse(visual.stdout), {
+    version: 1,
+    views: [390, 1280].map((width) => ({
+      width,
+      height: 720,
+      status: "identical",
+      changed_pixels: 0,
+    })),
+  });
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }
