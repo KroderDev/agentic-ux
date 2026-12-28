@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0](https://github.com/KroderDev/agentic-ux/compare/v0.7.0...v0.8.0) (2026-12-28)
+
+
+### Features
+
+* compare stable browser renders across authorized revisions ([#66](https://github.com/KroderDev/agentic-ux/issues/66)) ([2f86348](https://github.com/KroderDev/agentic-ux/commit/2f86348a82b538b8daf943a100a497dd9c223df8))
+* diagnose tester stops against replayed order evidence ([#62](https://github.com/KroderDev/agentic-ux/issues/62)) ([ee1d80b](https://github.com/KroderDev/agentic-ux/commit/ee1d80b8e7547cc45357c04ee5189bcbf5b9022a))
+* ship offline diagnosis and visual journeys in the CLI ([#67](https://github.com/KroderDev/agentic-ux/issues/67)) ([84fbed1](https://github.com/KroderDev/agentic-ux/commit/84fbed10425480dcef46822e590c3e3c5fb7a449))
+* verify bounded keyboard and multipage app journeys ([#65](https://github.com/KroderDev/agentic-ux/issues/65)) ([4520ab9](https://github.com/KroderDev/agentic-ux/commit/4520ab9590e96af6c84e583fc0a79f7c15e265b7))
+* version local stop instructions and preserve replay identity ([#64](https://github.com/KroderDev/agentic-ux/issues/64)) ([3c4a860](https://github.com/KroderDev/agentic-ux/commit/3c4a86027266bc9e84e2a0b45b9c80b528728aaf))
+
+
+### Bug Fixes
+
+* **test:** isolate visual controls from native button and text rendering ([#69](https://github.com/KroderDev/agentic-ux/issues/69)) ([c7ae6ad](https://github.com/KroderDev/agentic-ux/commit/c7ae6ad61503648abdf42f3dd44fe6c96e9b1e95))
+
 ## [0.7.0](https://github.com/KroderDev/agentic-ux/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 
