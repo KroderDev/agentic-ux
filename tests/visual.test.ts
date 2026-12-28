@@ -66,9 +66,13 @@ test("both distinct grants and the scenario are required before any request", as
   assert.equal(requests, 0);
 });
 
-function page(color = "white", action = "result.hidden=false") {
-  return `<button onclick="${action}">Save</button><h1 id="result" hidden>Private result</h1>
-  <style>@media(width:390px) and (height:720px) and (resolution:1dppx){h1::after{content:'';position:fixed;bottom:0;right:0;width:5px;height:7px;background:${color}}}</style>
+function page(color = "blue", action = "result.hidden=false") {
+  return `<button onclick="${action}">Save</button><h1 id="result" aria-label="Private result" hidden></h1>
+  <style>
+  body:has(h1:not([hidden])) button{display:none}
+  h1{margin:0;width:16px;height:16px;background:blue}
+  @media(width:390px) and (height:720px) and (resolution:1dppx){h1::after{content:'';display:block;width:5px;height:7px;background:${color}}}
+  </style>
   <script>console.log('private'); HTMLCanvasElement.prototype.getContext=()=>null;
   if(localStorage.visited) document.body.remove(); else localStorage.visited='yes'</script>`;
 }
@@ -128,14 +132,14 @@ test("concurrent comparisons isolate changes at opposite viewport widths", async
   ]);
 });
 
-test("a mismatch within either revision invalidates that pixel count", async (t) => {
+test("one unstable pixel within either revision invalidates that count", async (t) => {
   function changing(width: number) {
     let reads = 0;
     return serve(t, (_, res) => {
       const style =
         ++reads % 2
           ? ""
-          : `<style>@media(width:${width}px){body{background:red}}</style>`;
+          : `<style>@media(width:${width}px){h1::before{content:'';position:absolute;top:0;left:0;width:1px;height:1px;background:#fefefe}}</style>`;
       res.writeHead(200, { "content-type": "text/html" }).end(page() + style);
     });
   }
