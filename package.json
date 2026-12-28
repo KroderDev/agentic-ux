@@ -23,6 +23,7 @@
     "dist/shop.js",
     "dist/suite.js",
     "dist/tester.js",
+    "dist/visual.js",
     "schemas/v1"
   ],
   "packageManager": "pnpm@11.25.0",
