@@ -1,11 +1,11 @@
 # Installed CLI
 
-Use Node 24 on POSIX in a fresh consumer directory. Download `agentic-ux-0.7.0.tgz` and `SHA256SUMS` from the [v0.7.0 release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.7.0) into that directory. Verify the archive with GNU `sha256sum` and stop if verification fails. Supply a separate [v1 suite](contracts.md) containing synthetic data. The tarball contains the engine and schemas, not a suite or a browser.
+Use Node 24 on POSIX in a fresh consumer directory. Download `agentic-ux-0.8.0.tgz` and `SHA256SUMS` from the [v0.8.0 release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.8.0) into that directory. Verify the archive with GNU `sha256sum` and stop if verification fails. Supply a separate [v1 suite](contracts.md) containing synthetic data for batch commands. The tarball contains the engine and schemas, not a suite or a browser.
 
 ```sh
 sha256sum --check --strict SHA256SUMS &&
   npm init -y &&
-  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.7.0.tgz
+  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.8.0.tgz
 ux=./node_modules/.bin/agentic-ux
 suite=/absolute/path/ux-test-suite
 id=order-cancellation-smoke
@@ -16,7 +16,7 @@ id=order-cancellation-smoke
 "$ux" plan "$suite" "$id"
 ```
 
-The last three commands print JSON: validity, ordered IDs and the expanded plan respectively. A valid plan is not necessarily executable. Only `run` and `app` need Chromium. Explicitly install the matching headless shell using the local Playwright 1.66.1 binary:
+The last three commands print JSON: validity, ordered IDs and the expanded plan respectively. A valid plan is not necessarily executable. Only `run`, `app` and `visual` need Chromium. Explicitly install the matching headless shell using the local Playwright 1.66.1 binary:
 
 ```sh
 ./node_modules/.bin/playwright install --only-shell chromium
@@ -34,19 +34,35 @@ Each run directory contains private `batch/` evidence and `report/report.json`, 
 
 ```sh
 "$ux" replay "$suite" "$id" "$parent/first/batch" "$parent/replayed"
+"$ux" diagnose "$suite" "$id" "$parent/first/batch"
 "$ux" html "$parent/replayed/report.json" "$parent/view.html"
 ```
 
 - `replay <suite> <experiment> <batch> <new-report-directory>` independently [re-evaluates evidence](reports.md) against the matching suite. It writes `report.json`, `report.md` and `report.html` directly in the new directory. Missing attempts stay absent.
+- `diagnose <suite> <experiment> <batch>` prints one [version 1 diagnosis](diagnose.md) for a matching cancellation plan and saved batch. Compare declared stops with replayed outcomes, recorded states and missing observations. This cannot explain tester intent. Keep the entire output **custodian-only**: even counts and slot order can disclose outcomes to reviewers. Invalid evidence produces `Diagnosis failed` on stderr and no JSON.
 - `html <report.json> <new.html> [second.json]` renders a validated [standalone report or compatible comparison](html.md). Use paths without `..` components.
 - `matrix <suite> <experiment> <batch1> <batch2> [more...]` prints [provider matrix JSON](matrix.md) for 2–32 compatible batches. Smoke is excluded.
 
 These operations require neither a browser nor a model. Use absolute paths or paths relative to the working directory. Use trusted, stable directories without symlinks and existing private parents. Keep evidence and reports outside suite input directories and replay outputs outside the source batch. Outputs must be new. Keep partial results private on failure and retry at a new path. Treat all evidence as untrusted and review artifacts before sharing.
 
-## App and exit status
+## Check an app or compare revisions
 
-`agentic-ux app <origin> <config-json>` prints the [standalone app check](app.md) result. Supply an authorized IPv4 loopback HTTP origin and a v1 JSON file, never executable configuration.
+Start your own dedicated synthetic servers first. Each argument of the form `http://127.0.0.1:PORT` grants all reads and browser interactions on that origin. Use decimal ports 1024–65535 without leading zeros or a trailing slash. Keep control of each port, use safe GETs, isolate and reset server state, and disable debug logging. Scripts execute; offline Chromium and routed requests do not provide OS network confinement. See [operating limits](app.md#operating-limits).
 
-- **0**: command completed. For `app` this requires `pass`. For batch commands inspect each outcome and stop: process success does not establish UX success. A blocked, failed or unverified scenario is distinct from a broken browser or provider. Offline analysis can successfully describe prior infrastructure failures.
-- **1**: operation failed, including invalid suite or evidence, existing output, browser or provider errors during `run`, or a non-passing app result. If Chromium is missing, install the matching shell above. Inspect any saved report even when execution failed.
-- **2**: usage error, including unsupported mode or invalid app input. Use exactly the positional arguments shown by `--help`.
+Save an [app scenario](app.md) as `reading.json` in a trusted directory. Use a real regular file without symlinks, at most 4096 bytes of UTF-8 JSON. For example, with a baseline on port 3000 and a separately authorized candidate on 3001:
+
+```sh
+"$ux" app http://127.0.0.1:3000 reading.json
+"$ux" visual http://127.0.0.1:3000 http://127.0.0.1:3001 reading.json
+```
+
+`app <origin> <config-json>` prints one result matching the scenario version. Version 1 supports an optional click. Version 2 runs 1–8 ordered fill, press, scroll or activate steps and reports `completed_steps` instead of `activated`. An interrupted journey stays `unverified`.
+
+`visual <baselineOrigin> <candidateOrigin> <configPath>` requires distinct grants and one v1 or v2 scenario. It prints one [version 1 comparison](visual.md) of final viewports at 390 × 720 and 1280 × 720. Each revision runs twice per width with only its own grant. Passing screenshots stay in memory. A separate blank offline browser decodes them; Node checks repeatability and counts differing RGBA pixels. Neither app receives screenshots. Output omits page text and images. Keep rendering conditions consistent. Matching samples can miss intermittent or offscreen changes, and changed pixels alone cannot establish a UX regression.
+
+## Exit status
+
+- **0**: command completed. `app` requires `pass`; `visual` requires two `identical` views. For batch commands inspect each outcome and stop: offline diagnosis can successfully describe prior infrastructure failures.
+- **1**: invalid suite or evidence, existing output, browser or provider errors during `run`, `app` failure or unverified result, or a conclusive `visual` comparison with changed pixels. Inspect any saved report even when execution failed.
+- **2**: usage error, unsupported mode or invalid app or visual input. Use exactly the positional arguments shown by `--help`. Blank or missing arguments to `diagnose` or `visual` give usage guidance. Invalid visual input prints `Invalid visual input` on stderr without JSON.
+- **3**: at least one `visual` view is `unstable` or `unavailable` (`changed_pixels: null`), even if the other changed. Check browser installation and journey prerequisites before retrying.

@@ -47,6 +47,12 @@ async function run([, root, id, mode, target]: string[]) {
     throw Error();
 }
 
+function configPath(file: string) {
+  const path = resolve(file);
+  if (realpathSync.native(path) !== path) throw Error();
+  return path;
+}
+
 async function main(args: string[]) {
   const option = args.length > 1 ? undefined : (args[0] ?? "--help");
   if (option === "--help" || option === "-h") {
@@ -56,9 +62,11 @@ async function main(args: string[]) {
        agentic-ux plan <suite-dir> <experiment-id>
        agentic-ux run <suite> <experiment> <mock|llama|ollama> <new-directory>
        agentic-ux replay <suite> <experiment> <batch> <new-report-directory>
+       agentic-ux diagnose <suite> <experiment> <batch>
        agentic-ux html <report.json> <new.html> [second.json]
        agentic-ux matrix <suite> <experiment> <batch1> <batch2> [more...]
        agentic-ux app <origin> <config-json>
+       agentic-ux visual <baselineOrigin> <candidateOrigin> <configPath>
 
   -h, --help     Show this help
   -v, --version  Show the package version`);
@@ -77,18 +85,38 @@ async function main(args: string[]) {
       console.error((error as Error).message);
       process.exitCode = 1;
     }
-  } else if (args.includes("")) {
+  } else if (
+    args.includes("") ||
+    (["diagnose", "visual"].includes(args[0]) &&
+      args.some((arg) => !arg.trim()))
+  ) {
     usage();
+  } else if (args[0] === "diagnose" && args.length === 4) {
+    try {
+      const { diagnose } = await import("./diagnose.ts");
+      console.log(JSON.stringify(diagnose(args.slice(1))));
+    } catch {
+      console.error("Diagnosis failed");
+      process.exitCode = 1;
+    }
   } else if (args[0] === "app" && args.length === 3) {
     const { checkApp } = await import("./app.ts");
     try {
-      const path = resolve(args[2]);
-      if (realpathSync.native(path) !== path) throw Error();
-      const result = await checkApp(args[1], path);
+      const result = await checkApp(args[1], configPath(args[2]));
       console.log(JSON.stringify(result));
       if (result.outcome !== "pass") process.exitCode = 1;
     } catch {
       console.error("Invalid app input");
+      process.exitCode = 2;
+    }
+  } else if (args[0] === "visual" && args.length === 4) {
+    const { compareVisual, visualExitCode } = await import("./visual.ts");
+    try {
+      const result = await compareVisual(args[1], args[2], configPath(args[3]));
+      console.log(JSON.stringify(result));
+      process.exitCode = visualExitCode(result);
+    } catch {
+      console.error("Invalid visual input");
       process.exitCode = 2;
     }
   } else if (args[0] === "matrix" && args.length >= 5 && args.length <= 35) {

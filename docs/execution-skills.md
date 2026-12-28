@@ -27,7 +27,9 @@ The source of both packages is [KroderDev/agentic-ux](https://github.com/KroderD
 
 ## Exact compatibility
 
-These workflows target **agentic-ux v0.5.0 only**, Node.js 24 and the browser shell from that engine's Playwright lockfile. The skill commit and the trusted explicit `ENGINE` path are separate inputs. Verify the release commit and clean tree, and provision the locked dependencies and matching Chromium shell independently before allowing a run. No compilation or `dist/` is required for the examples. The packaged CLI is limited to discovery and suite validation/planning (help, version, `validate`, `list`, `plan`); pilot, report replay, scripted runs, evaluation, probes and comparison are checkout-only.
+These workflows target **agentic-ux v0.5.0 only**, Node.js 24 and the browser shell from that engine's Playwright lockfile. The skill commit and the trusted explicit `ENGINE` path are separate inputs. Verify the release commit and clean tree, and provision the locked dependencies and matching Chromium shell independently before allowing a run. No compilation or `dist/` is required for the examples. The v0.5.0 packaged CLI is limited to discovery and suite validation/planning (help, version, `validate`, `list`, `plan`); pilot, report replay, scripted runs, evaluation, probes and comparison are checkout-only in that release.
+
+For a standalone installation, follow the [v0.8.0 CLI guide](cli.md). It covers `run`, `replay`, offline `diagnose`, local `app` journeys and `visual` comparisons. These commands are independent of the skill workflows and their reviewed engine pin.
 
 The reviewed runtime source is `8b22b37c66c6a0ddc4a65dd96fc49cdb0e87aac3`. From a full local checkout, verify that the release matches that source and lockfile before running the external-project test below. Stop on any difference and review `package.json` separately for the version bump.
 

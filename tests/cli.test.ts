@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   appendFileSync,
   existsSync,
@@ -10,9 +11,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { promisify } from "node:util";
 import { experiment, writeSuite } from "./suite.ts";
 import { cancellationSuite, smoke } from "./cancellation.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -95,6 +98,21 @@ test("replay requires a fresh report directory separate from batch and suite inp
     invalid(/Replay failed/, ...args, path);
 });
 
+test("diagnose projects absent slots and rejects unreadable evidence privately", (t) => {
+  const root = cancellation(t);
+  const batch = join(root, "Withheld");
+  const args = ["diagnose", root, smoke, batch];
+  mkdirSync(batch);
+  const result = success(...args);
+  assert.equal(result.version, 1);
+  assert.equal(result.experiment_id, smoke);
+  assert.equal(result.summary.absent, 1);
+  assert.deepEqual(result.slots, [
+    { stop: null, outcome: "absent", initial: null, steps: [] },
+  ]);
+  invalid(/^Diagnosis failed\n$/, ...args.slice(0, 3), join(batch, "missing"));
+});
+
 test("matrix refuses smoke batches without exposing inputs", (t) => {
   invalid(
     /Matrix failed/,
@@ -126,6 +144,80 @@ test("app preserves standalone invalid input and unverified exits", (t) => {
   assert.equal(result.status, 1);
   assert.equal(JSON.parse(result.stdout).outcome, "unverified");
   assert.doesNotMatch(result.stdout + result.stderr, /Withheld/);
+});
+
+async function serve(t: TestContext, style: () => string) {
+  const server = createServer((_, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<button onclick="this.textContent='Saved'">Withheld</button>
+      <div style="width:1px;height:1px"></div><style>${style()}</style>`);
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server[Symbol.asyncDispose]());
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  return `http://127.0.0.1:${address.port}`;
+}
+
+test("visual compares passing journeys and gives unavailable evidence priority over changes", async (t) => {
+  const root = suite(t);
+  const file = join(root, "Withheld.json");
+  const before = { role: "button", name: "Withheld" };
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 2,
+      path: "/",
+      before,
+      steps: [{ action: "activate", target: before }],
+      after: { role: "button", name: "Saved" },
+    }),
+  );
+  let css = "";
+  const a = await serve(t, () => "");
+  const b = await serve(t, () => css);
+  symlinkSync(root, join(root, "link"));
+  const run = (...args: string[]) =>
+    promisify(execFile)(process.execPath, ["src/cli.ts", ...args]);
+  for (const args of [
+    [a, a, file],
+    [a, "Withheld", file],
+    [a, b, join(root, "link/Withheld.json")],
+  ]) {
+    await assert.rejects(run("visual", ...args), {
+      code: 2,
+      stdout: "",
+      stderr: "Invalid visual input\n",
+    });
+  }
+  const compare = () => run("visual", a, b, file);
+  const narrow = {
+    width: 390,
+    height: 720,
+    status: "identical",
+    changed_pixels: 0,
+  };
+  const wide = { ...narrow, width: 1280 };
+  const json = (...views: unknown[]) =>
+    JSON.stringify({ version: 1, views }) + "\n";
+  assert.deepEqual(await compare(), { stdout: json(narrow, wide), stderr: "" });
+  css = "@media(width:390px){div{background:black}}";
+  const changed = { ...narrow, status: "changed", changed_pixels: 1 };
+  await assert.rejects(compare(), {
+    code: 1,
+    stdout: json(changed, wide),
+    stderr: "",
+  });
+  css += "@media(width:1280px){button{display:none}}";
+  await assert.rejects(compare(), {
+    code: 3,
+    stdout: json(changed, {
+      ...wide,
+      status: "unavailable",
+      changed_pixels: null,
+    }),
+    stderr: "",
+  });
 });
 
 test("validate and list report only status and sorted IDs", (t) => {
@@ -252,9 +344,15 @@ test("invalid arguments fail with usage guidance on stderr", () => {
     ["run"],
     ["run", ".", "search", "cloud", "out"],
     ["replay", ".", "", "batch", "out"],
+    ["diagnose", ".", "search"],
+    ["diagnose", ".", "search", "batch", "extra"],
+    ["diagnose", ".", "search", " "],
     ["html", "report.json", "out.html", "second.json", "extra"],
     ["matrix", ".", "search", "batch"],
     ["app", "origin", "config", "extra"],
+    ["visual", "a", "b"],
+    ["visual", "a", "b", "config", "extra"],
+    ["visual", "a", " ", "config"],
     ["--help", "extra"],
     ["validate"],
     ["plan", "."],
@@ -283,7 +381,8 @@ test("no arguments and help flags show available options", () => {
     assert.equal(result.stderr, "");
     assert.match(result.stdout, /Usage: agentic-ux/);
     assert.match(result.stdout, /--version/);
-    for (const command of ["run", "replay", "html", "matrix", "app"])
+    assert.ok(result.stdout.includes("diagnose <suite> <experiment> <batch>"));
+    for (const command of ["run", "replay", "html", "matrix", "app", "visual"])
       assert.ok(result.stdout.includes(`agentic-ux ${command} `));
   }
 });
