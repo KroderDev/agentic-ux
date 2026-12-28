@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   mkdirSync,
+  readFileSync,
+  readdirSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -12,6 +14,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { diagnose } from "../src/diagnose.ts";
+import { confirmCancellation, runVerifiedPilot } from "../src/pilot.ts";
+import { createBrowserAdapter } from "../src/browser.ts";
+import { startShop, type ShopVariant } from "../src/shop.ts";
+import { runTester } from "../src/tester.ts";
+import { replay, replayVerifiedBatch, validateReport } from "../src/report.ts";
 import { loadSuite } from "../src/suite.ts";
 import { addPlans, models, personas, smoke } from "./cancellation.ts";
 import { writeSuite } from "./suite.ts";
@@ -101,6 +108,422 @@ budget: {max_steps: 20, timeout_seconds: 180}
   }
   return { args: [root, id, batch], root, batch, plan, save };
 }
+
+const verified = {
+  policy: "required-reload",
+  confirmation: { source: "coordinator", state: cancelled },
+};
+const finished = {
+  initial,
+  steps: [cancel],
+  stop: "finish",
+  usage: { input: 4, output: 4 },
+};
+
+test("strict replay requires fresh persistence and keeps all observed regressions", (t) => {
+  const { root, batch, save } = fixture(t);
+  save(1, finished, verified);
+  save(2, finished, { ...verified, confirmation: null });
+  save(3, finished, {
+    ...verified,
+    confirmation: { source: "coordinator", state: initial },
+  });
+  save(4, finished, {
+    ...verified,
+    confirmation: { source: "coordinator", state: signIn },
+  });
+  save(5, finished, {
+    ...verified,
+    confirmation: { source: "coordinator", state: null },
+  });
+  save(
+    6,
+    { ...finished, steps: [cancel, { ...reload, state: initial }, cancel] },
+    verified,
+  );
+  save(
+    7,
+    {
+      ...finished,
+      steps: [
+        { ...reload, state: { target: "pending", other: "cancelled" } },
+        { ...reload, state: initial },
+        cancel,
+      ],
+    },
+    verified,
+  );
+  save(
+    8,
+    { ...finished, stop: "provider-error" },
+    { ...verified, confirmation: null },
+  );
+  save(
+    9,
+    { ...finished, steps: [cancel, reload] },
+    { ...verified, confirmation: { source: "tester", step: 2 } },
+  );
+  save(
+    10,
+    {
+      ...finished,
+      steps: [...Array(19).fill({ ...reload, state: initial }), cancel],
+      stop: "step-limit",
+      usage: { input: 20, output: 20 },
+    },
+    { ...verified, confirmation: null },
+  );
+  const suite = loadSuite(root);
+  const { report } = replayVerifiedBatch(suite, batch);
+  assert.equal(report.version, 2);
+  assert.equal(report.policy, "required-reload");
+  assert.deepEqual(
+    report.slots.map((s) => s.outcome),
+    [
+      "pass",
+      "unverified",
+      "failure",
+      "blocked",
+      "infrastructure_failure",
+      "failure",
+      "failure",
+      "infrastructure_failure",
+      "pass",
+      "unverified",
+      "absent",
+      "absent",
+    ],
+  );
+  assert.deepEqual(report.overall.success, { numerator: 2, denominator: 12 });
+  assert.deepEqual(report.overall.missing_observations, {
+    numerator: 3,
+    denominator: 12,
+  });
+  assert.throws(() => validateReport(report));
+  assert.throws(() => replay(suite, batch));
+});
+
+test("a later good reload cannot hide blocked or unavailable evidence", (t) => {
+  const { root, batch, save } = fixture(t);
+  for (const [i, state] of [signIn, { blocker: "unrecognized-ui" }].entries()) {
+    save(
+      i + 1,
+      { ...finished, steps: [cancel, { ...reload, state }, reload] },
+      { ...verified, confirmation: { source: "tester", step: 3 } },
+    );
+  }
+  save(
+    3,
+    {
+      ...finished,
+      steps: [cancel, { ...reload, state: null }],
+      stop: "browser-error",
+    },
+    { ...verified, confirmation: null },
+  );
+  save(4, finished, { ...verified, duration_ms: 180000 });
+  const { report } = replayVerifiedBatch(loadSuite(root), batch);
+  assert.deepEqual(
+    report.slots.slice(0, 4).map((s) => s.outcome),
+    ["blocked", "unverified", "infrastructure_failure", "unverified"],
+  );
+});
+
+test("strict replay rejects partial, mixed and impossible confirmation evidence", (t) => {
+  const { root, batch, save } = fixture(t);
+  const suite = loadSuite(root);
+  save(1, finished, verified);
+  const attempt = save(2, finished, verified);
+  const original = JSON.parse(readFileSync(attempt.file, "utf8"));
+  const tester = { source: "tester", step: 2 };
+  const reloaded = { ...finished, steps: [cancel, reload] };
+  for (const change of [
+    { confirmation: undefined },
+    { policy: undefined },
+    { policy: undefined, confirmation: undefined },
+    { confirmation: tester },
+    { confirmation: {} },
+    { confirmation: { source: "coordinator" } },
+    { confirmation: { ...verified.confirmation, secret: canary } },
+    {
+      confirmation: {
+        source: "coordinator",
+        state: { ...cancelled, secret: canary },
+      },
+    },
+    { confirmation: { source: "unknown", state: cancelled } },
+    { report: reloaded },
+    { report: reloaded, confirmation: null },
+    { report: reloaded, confirmation: { ...tester, step: 1 } },
+    { report: { ...finished, usage: undefined } },
+    { report: { ...finished, steps: [] } },
+    { report: { ...finished, stop: "browser-error" } },
+    { report: { ...finished, stop: "token-limit" } },
+    {
+      report: {
+        ...finished,
+        steps: [...Array(19).fill({ ...reload, state: initial }), cancel],
+        stop: "step-limit",
+        usage: { input: 20, output: 20 },
+      },
+    },
+  ]) {
+    writeFileSync(attempt.file, JSON.stringify({ ...original, ...change }));
+    assert.throws(() => replayVerifiedBatch(suite, batch));
+  }
+});
+
+test("strict replay bounds completed decisions without counting a coordinator reload", (t) => {
+  const { root, batch, save } = fixture(t);
+  const suite = loadSuite(root);
+  const exhausted = [...Array(19).fill({ ...reload, state: initial }), cancel];
+  for (const stop of ["finish", "blocked", "step-limit"]) {
+    const steps = stop === "step-limit" ? exhausted : [cancel];
+    const calls = stop === "step-limit" ? 20 : 2;
+    const usage = { input: 40, output: calls * 256 };
+    const report = { initial, steps, stop, usage };
+    const { dir, file } = save(
+      1,
+      report,
+      stop === "step-limit" ? { ...verified, confirmation: null } : verified,
+    );
+    const entry = JSON.parse(readFileSync(file, "utf8"));
+    assert.doesNotThrow(() => replayVerifiedBatch(suite, batch));
+    entry.report.usage.output++;
+    writeFileSync(file, JSON.stringify(entry));
+    assert.throws(() => replayVerifiedBatch(suite, batch));
+    rmSync(dir, { recursive: true });
+  }
+  save(
+    1,
+    { ...finished, stop: "token-limit", usage: { input: 7900, output: 513 } },
+    { ...verified, confirmation: null },
+  );
+  assert.equal(
+    replayVerifiedBatch(suite, batch).report.slots[0].outcome,
+    "unverified",
+  );
+});
+
+test("an uncharged provider fault cannot inflate output from earlier decisions", (t) => {
+  const { root, batch, save } = fixture(t);
+  const suite = loadSuite(root);
+  for (const stop of ["provider-error", "invalid-usage"]) {
+    const { file, dir } = save(
+      1,
+      { ...finished, stop, usage: { input: 1, output: 256 } },
+      { ...verified, confirmation: null },
+    );
+    assert.equal(
+      replayVerifiedBatch(suite, batch).report.slots[0].outcome,
+      "infrastructure_failure",
+    );
+    const entry = JSON.parse(readFileSync(file, "utf8"));
+    entry.report.usage.output++;
+    writeFileSync(file, JSON.stringify(entry));
+    assert.throws(() => replayVerifiedBatch(suite, batch));
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("strict replay requires a possible extra charge for token-limit overruns", (t) => {
+  const { root, batch, save } = fixture(t);
+  const suite = loadSuite(root);
+  const { file } = save(
+    1,
+    { ...finished, steps: [cancel, reload], stop: "token-limit" },
+    { ...verified, confirmation: { source: "tester", step: 2 } },
+  );
+  const entry = JSON.parse(readFileSync(file, "utf8"));
+  function replay(input: number, output: number) {
+    entry.report.usage = { input, output };
+    writeFileSync(file, JSON.stringify(entry));
+    return replayVerifiedBatch(suite, batch).report.slots[0].outcome;
+  }
+  assert.throws(() => replay(2, 513));
+  assert.throws(() => replay(7999, 2));
+  assert.equal(replay(2, 512), "pass");
+  assert.equal(replay(7998, 2), "pass");
+  assert.equal(replay(3, 513), "pass");
+  assert.equal(replay(7998, 3), "pass");
+});
+
+test("v2 diagnosis projects confirmation separately in all four plans", (t) => {
+  for (const id of [smoke, models, personas, full]) {
+    const { args, save, plan } = fixture(t, id);
+    save(1, { ...finished, stop: "blocked" }, verified);
+    if (id !== smoke)
+      save(
+        2,
+        { ...finished, steps: [cancel, reload] },
+        { ...verified, confirmation: { source: "tester", step: 2 } },
+      );
+    const result = diagnose(args);
+    assert.equal(result.version, 2);
+    assert.equal(result.summary.planned, plan.runs.length);
+    assert.equal(result.summary.blocked_after_pass, 1);
+    assert.equal(result.summary.pass_after_reload, id === smoke ? 0 : 1);
+    assert.deepEqual(result.slots[0], {
+      stop: "blocked",
+      outcome: "pass",
+      initial: "neither",
+      steps: [{ action: "cancel-target", state: "target-only" }],
+      confirmation: { source: "coordinator", state: "target-only" },
+    });
+    if (id !== smoke) {
+      assert.deepEqual(result.slots[1], {
+        stop: "finish",
+        outcome: "pass",
+        initial: "neither",
+        steps: [
+          { action: "cancel-target", state: "target-only" },
+          { action: "reload", state: "target-only" },
+        ],
+        confirmation: { source: "tester", state: "target-only" },
+      });
+      assert.deepEqual(result.slots[2], { ...absent, confirmation: null });
+    }
+    assert.ok(!JSON.stringify(result).includes(canary));
+  }
+});
+
+test("confirmation respects budgets, faults and unavailable browser reads", async () => {
+  let calls = 0;
+  const ui = {
+    click: async () => {},
+    reload: async () => {
+      calls++;
+    },
+    read: async (): Promise<string> => {
+      throw Error(canary);
+    },
+  };
+  const report = {
+    initial: { target: "pending", other: "pending" },
+    steps: [
+      {
+        action: "cancel-target",
+        state: { target: "cancelled", other: "pending" },
+      },
+    ],
+    usage: { input: 2, output: 2 },
+    stop: "finish",
+  } as const;
+  const trace = { ...report, steps: [...report.steps] };
+  const end = performance.now() + 5000;
+  for (const stop of [
+    "time-limit",
+    "token-limit",
+    "step-limit",
+    "provider-error",
+    "browser-error",
+    "invalid-response",
+    "invalid-usage",
+  ])
+    assert.equal(
+      await confirmCancellation(ui, { ...trace, stop }, 10, end),
+      null,
+    );
+  assert.equal(await confirmCancellation(ui, trace, 1, end), null);
+  assert.equal(await confirmCancellation(ui, trace, 10, 0), null);
+  assert.equal(calls, 0);
+  const fault = { source: "coordinator", state: null };
+  assert.deepEqual(await confirmCancellation(ui, trace, 10, end), fault);
+  const hang = () => new Promise<never>(() => {});
+  for (const override of [{ reload: hang }, { read: hang }])
+    assert.deepEqual(
+      await confirmCancellation(
+        { ...ui, ...override },
+        trace,
+        10,
+        performance.now() + 50,
+      ),
+      fault,
+    );
+});
+
+test("coordinator checks persistence in overlapping isolated shop sessions", async (t) => {
+  const { root, save, args } = fixture(t);
+  const brief = loadSuite(root).brief("cancel-order", "novice-shopper");
+  const shop = await startShop();
+  t.after(() => shop.close());
+  const browser = createBrowserAdapter({
+    origin: shop.origin,
+    artifactRoot: root,
+    concurrency: 2,
+  });
+  const run = (variant: ShopVariant) =>
+    shop.withSession(variant, (session) =>
+      browser(session, async ({ ui }) => {
+        const report = await runTester(
+          ui,
+          brief,
+          async ({ history }) => ({
+            decision: { action: history.length ? "finish" : "cancel-target" },
+            usage: { input: 1, output: 1 },
+          }),
+          { maxSteps: 10, maxTokens: 8000, timeoutMs: 15000 },
+        );
+        const confirmation = await confirmCancellation(
+          ui,
+          report,
+          10,
+          performance.now() + 5000,
+        );
+        assert.equal(report.steps.length, 1);
+        assert.deepEqual(report.usage, { input: 2, output: 2 });
+        return { report, confirmation };
+      }),
+    );
+  const [good, reverted] = await Promise.all([
+    run("correct"),
+    run("non-persistent"),
+  ]);
+  assert.deepEqual(good.confirmation, {
+    source: "coordinator",
+    state: cancelled,
+  });
+  assert.deepEqual(reverted.confirmation, {
+    source: "coordinator",
+    state: initial,
+  });
+  const wrong = await run("wrong-order");
+  assert.equal(wrong.confirmation, null);
+  assert.equal(wrong.report.steps[0].state?.other, "cancelled");
+  for (const [index, { report, confirmation }] of [
+    good,
+    reverted,
+    wrong,
+  ].entries())
+    save(index + 1, report, { policy: "required-reload", confirmation });
+  assert.deepEqual(
+    diagnose(args)
+      .slots.slice(0, 3)
+      .map((s) => s.outcome),
+    ["pass", "failure", "failure"],
+  );
+});
+
+test("verified pilot references the tester reload without extending its trace", async (t) => {
+  const { root } = fixture(t, smoke);
+  const output = join(root, "verified");
+  await runVerifiedPilot(["mock", root, output, smoke], {});
+  const raw = readFileSync(
+    join(output, readdirSync(output)[0], "run.json"),
+    "utf8",
+  );
+  assert.ok(!raw.includes(canary));
+  const entry = JSON.parse(raw);
+  assert.equal(diagnose([root, smoke, output]).summary.pass, 1);
+  assert.equal(entry.policy, "required-reload");
+  assert.deepEqual(entry.confirmation, { source: "tester", step: 2 });
+  assert.deepEqual(entry.report, {
+    initial,
+    steps: [cancel, reload],
+    stop: "finish",
+    usage: { input: 3, output: 3 },
+  });
+});
 
 test("diagnosis separates declared stops from replayed outcomes in plan order", (t) => {
   const { args, plan, save } = fixture(t);

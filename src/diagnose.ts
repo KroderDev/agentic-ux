@@ -1,6 +1,8 @@
-import { boundedSuite, replayBatch } from "./report.ts";
+import { boundedSuite, readBatch } from "./report.ts";
 
-type ReplaySlot = ReturnType<typeof replayBatch>["report"]["slots"][number];
+type ReplaySlot = ReturnType<
+  typeof readBatch
+>["data"]["report"]["slots"][number];
 
 function record(value: unknown) {
   if (
@@ -60,7 +62,16 @@ function projectSlot(
         steps.push({ action, state: projectState(step?.state) });
     }
   }
-  return { stop, outcome, initial, steps };
+  const projected = { stop, outcome, initial, steps };
+  if (!("confirmation" in slot)) return projected;
+  const confirmation = slot.confirmation;
+  return {
+    ...projected,
+    confirmation: confirmation && {
+      source: confirmation.source,
+      state: projectState(confirmation.state),
+    },
+  };
 }
 
 function matchingFinalReload(steps: Step[]) {
@@ -90,6 +101,7 @@ function summarize(
     observed_sign_in: slots.filter(
       (s) =>
         s.initial === "sign-in-required" ||
+        ("confirmation" in s && s.confirmation?.state === "sign-in-required") ||
         s.steps.some((step) => step.state === "sign-in-required"),
     ).length,
     blocked_after_pass: slots.filter(
@@ -106,6 +118,7 @@ function summarize(
     missing_observations: slots.filter(
       (s, i) =>
         s.initial === null ||
+        ("confirmation" in s && s.confirmation?.state === null) ||
         s.steps.length !== replayed[i].step_count ||
         s.steps.some((step) => step.state === null),
     ).length,
@@ -124,11 +137,10 @@ export function diagnose(args: string[]) {
       throw Error();
     const [root, experiment, batch] = args;
     if (!root || !experiment || !batch) throw Error();
-    const { report, attempts } = replayBatch(
-      boundedSuite(root),
-      batch,
-      experiment,
-    );
+    const {
+      verified,
+      data: { report, attempts },
+    } = readBatch(boundedSuite(root), batch, experiment);
     const slots = report.slots.map((slot) =>
       projectSlot(
         slot,
@@ -136,7 +148,7 @@ export function diagnose(args: string[]) {
       ),
     );
     return {
-      version: 1 as const,
+      version: verified ? (2 as const) : (1 as const),
       experiment_id: report.experiment_id,
       suite_revision: report.suite_revision,
       summary: summarize(slots, report.slots),

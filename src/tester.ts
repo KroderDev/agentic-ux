@@ -6,6 +6,7 @@ type Brief = ReturnType<ReturnType<typeof loadSuite>["brief"]>;
 type State = ReturnType<typeof observe>;
 type Step = { action: "cancel-target" | "reload"; state: State | null };
 type Budget = { maxSteps: number; maxTokens: number; timeoutMs: number };
+export const maxDecisionTokens = 256;
 export type Provider = (
   input: Brief & { state: State; history: Step[] },
   signal: AbortSignal,
@@ -79,7 +80,7 @@ export async function runTester(
       });
       const remaining = maxTokens - usage.input - usage.output;
       const cap = Math.min(
-        256,
+        maxDecisionTokens,
         remaining - Buffer.byteLength(JSON.stringify(request)),
       );
       if (cap < 1) return report("token-limit");

@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createBrowserAdapter } from "./browser.ts";
-import { reviewedPlan, smoke } from "./cancellation.ts";
+import { createBrowserAdapter, type BrowserUI } from "./browser.ts";
+import {
+  confirmationSource,
+  reviewedPlan,
+  smoke,
+  tokenBudget,
+  type TesterReport,
+} from "./cancellation.ts";
+import { observe } from "./scripted.ts";
 import { localSlots } from "./llama.ts";
 import { startShop } from "./shop.ts";
 import { loadSuite } from "./suite.ts";
@@ -15,7 +22,44 @@ function mock(): Provider {
   });
 }
 
+export async function confirmCancellation(
+  ui: BrowserUI,
+  report: TesterReport,
+  limit: number,
+  deadline: number,
+) {
+  const source = confirmationSource(report, limit);
+  if (!source) return null;
+  if (source === "tester") return { source, step: report.steps.length };
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining < 1) return null;
+  const timeout = Promise.withResolvers<never>();
+  const timer = setTimeout(() => timeout.reject(), remaining);
+  try {
+    await Promise.race([ui.reload(), timeout.promise]);
+    if (performance.now() >= deadline) throw Error();
+    const state = observe(await Promise.race([ui.read(), timeout.promise]));
+    return { source, state: performance.now() < deadline ? state : null };
+  } catch {
+    return { source, state: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function runPilot(args: string[], env: NodeJS.ProcessEnv) {
+  return pilot(args, env, false);
+}
+
+export async function runVerifiedPilot(args: string[], env: NodeJS.ProcessEnv) {
+  return pilot(args, env, true);
+}
+
+async function pilot(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  verified: boolean,
+) {
   const [mode, root, output, id] = args;
   if (
     args.length > 4 ||
@@ -50,25 +94,34 @@ export async function runPilot(args: string[], env: NodeJS.ProcessEnv) {
       const attempt_id = randomUUID();
       const start = performance.now();
       const timeoutMs = run.budget.timeout_seconds * 1000;
+      const deadline = start + timeoutMs - 2000;
       const signal = AbortSignal.timeout(timeoutMs);
       let artifactDir: string | undefined;
       let report;
+      let confirmation: Awaited<ReturnType<typeof confirmCancellation>> = null;
       try {
         report = await shop.withSession("correct", (session) =>
           browser({ ...session, timeoutMs, signal }, async (context) => {
             artifactDir = context.artifactDir;
-            const remaining = Math.floor(
-              timeoutMs - (performance.now() - start) - 2000,
-            );
+            const remaining = Math.floor(deadline - performance.now());
             if (remaining < 1) throw Error();
-            return runTester(context.ui, brief, slot.provider(), {
+            const result = await runTester(context.ui, brief, slot.provider(), {
               maxSteps: run.budget.max_steps,
-              maxTokens: 8000,
+              maxTokens: tokenBudget,
               timeoutMs: remaining,
             });
+            if (verified)
+              confirmation = await confirmCancellation(
+                context.ui,
+                result,
+                run.budget.max_steps,
+                deadline,
+              );
+            return result;
           }),
         );
       } catch {
+        confirmation = null;
         report = {
           steps: [],
           usage: { input: 0, output: 0 },
@@ -88,6 +141,7 @@ export async function runPilot(args: string[], env: NodeJS.ProcessEnv) {
         cost: null,
         duration_ms: Math.floor(performance.now() - start),
         report,
+        ...(verified ? { policy: "required-reload", confirmation } : {}),
       };
       await writeFile(
         join(artifactDir, "run.json"),

@@ -44,6 +44,19 @@ Every summary value is a nonnegative integer no greater than `planned`. The six 
 
 A stop code records what the tester declared, not why it did so. The output is **custodian-only**: do not give labels, slot sequences or summary counts to reviewers. Plan order and aggregate counts can disclose outcome information even though the output omits run and model identities, paths, credentials, free text and raw traces. See [ADR 0026](adr/0026-offline-stop-diagnosis.md).
 
+## Version 2 output
+
+For a [verified batch](adr/0031-required-cancellation-reload.md), the same command returns `version: 2` with the same top-level keys, planned denominator, slot order and summary keys. Every slot adds `confirmation`: `null` if absent or unchecked, otherwise `{"source":"tester","state":"target-only"}` or `{"source":"coordinator","state":"target-only"}` using the state labels above. A tester reference projects the final reload's state; a coordinator fault has null state. Coordinator checks never appear in `steps`. `pass_after_reload` still counts tester reloads only. `observed_sign_in` includes confirmation views, and `missing_observations` includes failed coordinator reads. Empty directories have no policy marker and diagnose as version 1.
+
+From a Node 24 checkout, use a fresh output path:
+
+```sh
+node --input-type=module -e 'import {runVerifiedPilot} from "./src/pilot.ts"; await runVerifiedPilot(process.argv.slice(1), process.env)' mock ../ux-test-suite ./verified order-cancellation-smoke
+node src/diagnose.ts ../ux-test-suite order-cancellation-smoke ./verified
+```
+
+`runVerifiedPilot` takes the [pilot](pilot.md) arguments and environment. For a configured local provider, replace `mock` with `llama` or `ollama` and choose a non-smoke plan. For offline analysis import `boundedSuite` and `replayVerifiedBatch` from `src/report.ts` and call `replayVerifiedBatch(boundedSuite(suiteDir), batchDir, experimentId)`. It returns `{report, attempts, revision, temperatures}`. Use `report` for recomputed outcomes; `attempts` contains untrusted private records. Never mix immediate and verified results.
+
 ## Historical replay
 
 Replaying the [local reference batches](pilot.md#local-reference-results) against `order-cancellation` in ux-test-suite v0.7.0 gave these counts. Each batch had twelve planned and recorded slots.
