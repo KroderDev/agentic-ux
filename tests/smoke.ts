@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -22,8 +23,15 @@ const cwd = mkdtempSync(join(tmpdir(), "agentic-ux-"));
 const pnpm = process.env.npm_execpath ?? "pnpm";
 
 async function serve(server: Server) {
-  server.on("request", (_, res) => {
+  server.on("request", (req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
+    if (req.url === "/desk" || req.url === "/saved") {
+      const desk = req.url === "/desk";
+      res.end(
+        `<h1>Desk</h1><button>${desk ? "Original" : "Changed"}</button>${desk ? '<a href="/saved">Withheld</a>' : "<h2>Saved</h2>"}`,
+      );
+      return;
+    }
     res.end(`<button onclick="this.textContent='Saved'">Withheld</button>`);
   });
   await once(server.listen(0, "127.0.0.1"), "listening");
@@ -49,10 +57,13 @@ try {
       "app",
       "browser",
       "cancellation",
+      "capacities",
       "cli",
       "contracts",
       "diagnose",
       "evaluation",
+      "explore",
+      "findings",
       "fixtures",
       "html",
       "llama",
@@ -72,6 +83,11 @@ try {
     encoding: "utf8",
   });
   assert.deepEqual(entries.trimEnd().split("\n").sort(), inventory.sort());
+  const details = execFileSync("tar", ["-tvzf", archive], {
+    cwd,
+    encoding: "utf8",
+  });
+  assert.equal(details.match(/^-/gm)?.length, 29);
   execFileSync("tar", ["-xzf", archive], { cwd });
   const unpacked = join(cwd, "package");
   copyFileSync("pnpm-lock.yaml", join(unpacked, "pnpm-lock.yaml"));
@@ -134,6 +150,53 @@ try {
   );
   assert.equal(diagnosis.version, 1);
   assert.equal(diagnosis.slots[0].stop, "finish");
+  const verify = ["verify", ".", smoke, "mock"];
+  const verified = spawnSync(bin, [...verify, "verified"], options);
+  assert.equal(verified.status, 0);
+  assert.ok(!verified.stdout && !verified.stderr);
+  assert.equal(statSync(join(cwd, "verified")).mode & 0o777, 0o700);
+  assert.deepEqual(readdirSync(join(cwd, "verified")), ["batch"]);
+  const batch = "verified/batch";
+  const checked = JSON.parse(execFileSync(bin, [...diagnose, batch], offline));
+  assert.equal(checked.version, 2);
+  assert.equal(checked.slots[0].confirmation.source, "tester");
+  const findings = ["findings", ".", smoke, batch];
+  const ranked = spawnSync(bin, findings, offline);
+  assert.equal(ranked.status, 0);
+  assert.equal(ranked.stderr, "");
+  assert.ok(JSON.parse(ranked.stdout).findings.length > 0);
+  const markdown = spawnSync(bin, [...findings, "--markdown"], offline);
+  assert.equal(markdown.status, 0);
+  assert.equal(markdown.stderr, "");
+  assert.ok(markdown.stdout.startsWith(`# Ranked findings: ${smoke}\n`));
+  assert.ok(!/Withheld|\/tmp/.test(ranked.stdout + markdown.stdout));
+  const immediate = spawnSync(
+    bin,
+    ["findings", ".", smoke, "first/batch"],
+    offline,
+  );
+  assert.equal(immediate.status, 1);
+  assert.equal(immediate.stdout, "");
+  assert.equal(immediate.stderr, "Findings failed\n");
+  const comparison = spawnSync(
+    bin,
+    ["capacities", ".", smoke, batch, "Withheld"],
+    offline,
+  );
+  assert.equal(comparison.status, 1);
+  assert.equal(comparison.stdout, "");
+  assert.equal(comparison.stderr, "Capacity comparison failed\n");
+  const unavailable = spawnSync(bin, [...verify, "missing-browser"], offline);
+  assert.equal(unavailable.status, 1);
+  assert.equal(unavailable.stdout, "");
+  assert.equal(unavailable.stderr, missing.stderr);
+  const legacy = spawnSync(
+    bin,
+    ["replay", ".", smoke, batch, "legacy"],
+    offline,
+  );
+  assert.equal(legacy.status, 1);
+  assert.equal(legacy.stderr, "Replay failed\n");
   const badBatch = spawnSync(bin, [...diagnose, "Withheld/missing"], offline);
   assert.equal(badBatch.status, 1);
   assert.equal(badBatch.stdout, "");
@@ -173,6 +236,50 @@ try {
   const b = await serve(candidate);
   const execute = (...args: string[]) =>
     promisify(execFile)(bin, args, options);
+  const link = { role: "link", name: "Withheld" };
+  const explore = (
+    max_steps: number,
+    preserve = { role: "heading", name: "Desk" },
+  ) => {
+    writeFileSync(
+      join(cwd, "choices.json"),
+      JSON.stringify({
+        version: 1,
+        path: "/desk",
+        before: link,
+        goal: { role: "heading", name: "Saved" },
+        preserve,
+        choices: [{ ...link, path: "/saved" }],
+        max_steps,
+        require_reload: true,
+      }),
+    );
+    return execute("explore", a, "choices.json");
+  };
+  const explored = await explore(2);
+  assert.equal(explored.stderr, "");
+  assert.deepEqual(JSON.parse(explored.stdout), {
+    version: 1,
+    outcome: "pass",
+    evidence: { completed_steps: 1, reloaded: true },
+  });
+  await assert.rejects(explore(1), {
+    code: 3,
+    stderr: "",
+    stdout:
+      '{"version":1,"outcome":"unverified","evidence":{"completed_steps":1,"reloaded":false}}\n',
+  });
+  await assert.rejects(explore(2, { role: "button", name: "Original" }), {
+    code: 1,
+    stderr: "",
+    stdout:
+      '{"version":1,"outcome":"failure","evidence":{"completed_steps":1,"reloaded":false}}\n',
+  });
+  await assert.rejects(execute("explore", a, file), {
+    code: 2,
+    stdout: "",
+    stderr: "Invalid app input\n",
+  });
   const app = await execute("app", a, file);
   assert.equal(app.stderr, "");
   assert.deepEqual(JSON.parse(app.stdout), {

@@ -16,7 +16,7 @@ function report(root: string, id: string, batch: string, target: string) {
   return json;
 }
 
-async function run([, root, id, mode, target]: string[]) {
+async function run([command, root, id, mode, target]: string[]) {
   if (mode !== "mock" && mode !== "llama" && mode !== "ollama") return usage();
   const output = resolve(target);
   const batch = join(output, "batch");
@@ -26,22 +26,43 @@ async function run([, root, id, mode, target]: string[]) {
     if (id === smoke) throw Error();
     localSlots(process.env, mode);
   }
-  const { runPilot } = await import("./pilot.ts");
+  const { runPilot, runVerifiedPilot } = await import("./pilot.ts");
   mkdirSync(output, { mode: 0o700 });
+  if (command === "verify") {
+    await runVerifiedPilot([mode, root, batch, id], process.env);
+    const { diagnose } = await import("./diagnose.ts");
+    const result = diagnose([root, id, batch]);
+    if (result.version !== 2 || result.summary.absent) throw Error();
+    return checkStops(
+      result.slots.map((slot) =>
+        "confirmation" in slot &&
+        slot.confirmation?.source === "coordinator" &&
+        slot.confirmation.state === null
+          ? "browser-error"
+          : slot.stop,
+      ),
+    );
+  }
   await runPilot([mode, root, batch, id], process.env);
   const json = report(root, id, batch, join(output, "report"));
   const { slots }: { slots: { stop: string }[] } = JSON.parse(
     readFileSync(json, "utf8"),
   );
-  const stops = slots.map((slot) => slot.stop);
+  checkStops(slots.map((slot) => slot.stop));
+}
+
+function checkStops(stops: (string | null)[]) {
   if (stops.includes("browser-error")) {
     console.error(
       "Browser failed. Check playwright install --only-shell chromium.",
     );
     process.exitCode = 1;
   } else if (
-    stops.some((stop) =>
-      ["provider-error", "invalid-response", "invalid-usage"].includes(stop),
+    stops.some(
+      (stop) =>
+        stop === "provider-error" ||
+        stop === "invalid-response" ||
+        stop === "invalid-usage",
     )
   )
     throw Error();
@@ -61,11 +82,15 @@ async function main(args: string[]) {
        agentic-ux list <suite-dir>
        agentic-ux plan <suite-dir> <experiment-id>
        agentic-ux run <suite> <experiment> <mock|llama|ollama> <new-directory>
+       agentic-ux verify <suite> <experiment> <mock|llama|ollama> <new-directory>
        agentic-ux replay <suite> <experiment> <batch> <new-report-directory>
        agentic-ux diagnose <suite> <experiment> <batch>
+       agentic-ux findings <suite> <experiment> <batch> [--markdown]
+       agentic-ux capacities <suite> <experiment> <left> <right>
        agentic-ux html <report.json> <new.html> [second.json]
        agentic-ux matrix <suite> <experiment> <batch1> <batch2> [more...]
        agentic-ux app <origin> <config-json>
+       agentic-ux explore <origin> <configPath>
        agentic-ux visual <baselineOrigin> <candidateOrigin> <configPath>
 
   -h, --help     Show this help
@@ -87,7 +112,14 @@ async function main(args: string[]) {
     }
   } else if (
     args.includes("") ||
-    (["diagnose", "visual"].includes(args[0]) &&
+    ([
+      "diagnose",
+      "visual",
+      "verify",
+      "findings",
+      "capacities",
+      "explore",
+    ].includes(args[0]) &&
       args.some((arg) => !arg.trim()))
   ) {
     usage();
@@ -99,12 +131,32 @@ async function main(args: string[]) {
       console.error("Diagnosis failed");
       process.exitCode = 1;
     }
-  } else if (args[0] === "app" && args.length === 3) {
-    const { checkApp } = await import("./app.ts");
+  } else if (args[0] === "findings") {
+    const markdown = args.at(-1) === "--markdown";
+    const inputs = args.slice(1, 4);
+    if (args.length !== (markdown ? 5 : 4) || inputs.includes("--markdown"))
+      return usage();
+    const { rankedFindings, findingsMarkdown } = await import("./findings.ts");
+    const result = rankedFindings(inputs);
+    console.log(markdown ? findingsMarkdown(result) : JSON.stringify(result));
+  } else if (args[0] === "capacities" && args.length === 5) {
+    const { compareCapacities } = await import("./capacities.ts");
     try {
-      const result = await checkApp(args[1], configPath(args[2]));
+      console.log(JSON.stringify(compareCapacities(args.slice(1))));
+    } catch {
+      console.error("Capacity comparison failed");
+      process.exitCode = 1;
+    }
+  } else if (["app", "explore"].includes(args[0]) && args.length === 3) {
+    const explore = args[0] === "explore";
+    const check = explore
+      ? (await import("./explore.ts")).exploreApp
+      : (await import("./app.ts")).checkApp;
+    try {
+      const result = await check(args[1], configPath(args[2]));
       console.log(JSON.stringify(result));
-      if (result.outcome !== "pass") process.exitCode = 1;
+      if (result.outcome !== "pass")
+        process.exitCode = explore && result.outcome === "unverified" ? 3 : 1;
     } catch {
       console.error("Invalid app input");
       process.exitCode = 2;
@@ -125,7 +177,7 @@ async function main(args: string[]) {
     writeHtml(args[1], args[2], args[3]);
   } else if (args[0] === "replay" && args.length === 5) {
     report(args[1], args[2], args[3], args[4]);
-  } else if (args[0] === "run" && args.length === 5) {
+  } else if (["run", "verify"].includes(args[0]) && args.length === 5) {
     await run(args);
   } else {
     usage();

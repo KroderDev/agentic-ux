@@ -4,25 +4,28 @@ Plan UX experiments, run isolated Chromium sessions against the synthetic shop a
 
 ## Run one experiment
 
-Use Node.js 24 and an empty POSIX project. Download `agentic-ux-0.8.0.tgz` and `SHA256SUMS` from the [GitHub release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.8.0). Check the archive before installing it. Set `SUITE` to a trusted checkout of [ux-test-suite](https://github.com/KroderDev/ux-test-suite) outside the project.
+Use Node.js 24 and an empty POSIX project. Download `agentic-ux-0.9.0.tgz` and `SHA256SUMS` from the [GitHub release](https://github.com/KroderDev/agentic-ux/releases/tag/v0.9.0). Check the archive before installing it. Set `SUITE` to a trusted checkout of [ux-test-suite](https://github.com/KroderDev/ux-test-suite) outside the project.
 
 ```sh
 sha256sum --check --strict SHA256SUMS &&
   npm init -y &&
-  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.8.0.tgz &&
+  npm install --ignore-scripts --no-audit --no-fund ./agentic-ux-0.9.0.tgz &&
   ./node_modules/.bin/playwright install --only-shell chromium &&
-  ./node_modules/.bin/agentic-ux run "$SUITE" order-cancellation-smoke mock ./first-run
+  ./node_modules/.bin/agentic-ux verify "$SUITE" order-cancellation-smoke mock ./first-run
 ```
 
-Open `first-run/report/report.html` locally. Look for a verified pass and a `finish` stop in the single planned slot. Keep `first-run` private and use a new directory for each run. The mock checks the workflow without model credentials.
+`verify` requires a fresh reload before a cancellation can pass. Keep `first-run` private and use a new directory for each run. The mock checks the workflow without model credentials.
 
 Inspect the recorded stop and the observed order state offline:
 
 ```sh
 ./node_modules/.bin/agentic-ux diagnose "$SUITE" order-cancellation-smoke ./first-run/batch
+./node_modules/.bin/agentic-ux findings "$SUITE" order-cancellation-smoke ./first-run/batch --markdown
 ```
 
-`pass_after_reload` counts only successes with a matching final reload. Keep this diagnosis private. See the [CLI guide](https://github.com/KroderDev/agentic-ux/blob/v0.8.0/docs/cli.md) for installation requirements, exit codes, larger plans, local providers, offline replay and app checks.
+Expect one `pass`, a `finish` stop, a `tester` confirmation showing `target-only` and no findings. With a local model, the coordinator can also confirm a change. Inspect `confirmation` for the source; `pass_after_reload` counts tester reloads only.
+
+For the original immediate policy and an HTML report, use `run` with a different output directory. Keep the two policies separate. See the [CLI guide](https://github.com/KroderDev/agentic-ux/blob/v0.9.0/docs/cli.md) for installation, exit codes, larger plans, `capacities` comparisons, replay and `explore` on authorized local apps.
 
 ## Build from source
 

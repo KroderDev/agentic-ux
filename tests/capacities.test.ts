@@ -235,6 +235,23 @@ test("keeps unmatched attempts, faults and partial counters out of paired resour
   });
 });
 
+test("capacities compares matched positions for both settings offline", (t) => {
+  const { args, left, right } = fixture(t);
+  const ids = [left(1), left(3), right(1), right(3)];
+  const command = ["src/cli.ts", "capacities", ...args];
+  const result = spawnSync(process.execPath, command, {
+    encoding: "utf8",
+    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: join(args[0], "missing") },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  const comparison = JSON.parse(result.stdout);
+  assert.equal(comparison.matched, 2);
+  assert.equal(comparison.paired.both_pass, 2);
+  assert.doesNotMatch(result.stdout, /private|attempt_id|prompt/);
+  for (const id of ids) assert.ok(!result.stdout.includes(id));
+});
+
 test("checkout command emits deterministic allowlisted JSON or a fixed failure", (t) => {
   const { args, left, right } = fixture(t);
   const id = left(1);
