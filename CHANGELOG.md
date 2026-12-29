@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0](https://github.com/KroderDev/agentic-ux/compare/v0.8.0...v0.9.0) (2026-12-29)
+
+
+### Features
+
+* compare model revisions on matched verified cancellations ([#79](https://github.com/KroderDev/agentic-ux/issues/79)) ([5f90e9c](https://github.com/KroderDev/agentic-ux/commit/5f90e9c04143f9c59ba7bd5a53fafaae2379e55b))
+* rank findings from verified cancellation evidence ([#78](https://github.com/KroderDev/agentic-ux/issues/78)) ([f171444](https://github.com/KroderDev/agentic-ux/commit/f171444c210b85d91e0c28061be6e39bc854619b))
+* require fresh reload evidence for verified cancellation pilots ([#75](https://github.com/KroderDev/agentic-ux/issues/75)) ([b494443](https://github.com/KroderDev/agentic-ux/commit/b49444306cfaa8b4a590ab9a56e893d0992aaab3))
+* select bounded browser actions from the visible interface ([#77](https://github.com/KroderDev/agentic-ux/issues/77)) ([021ae47](https://github.com/KroderDev/agentic-ux/commit/021ae47a97280090bd69c9e0282fb197bdd71c82))
+* ship verified cancellation, exploration and offline comparisons in the CLI ([#80](https://github.com/KroderDev/agentic-ux/issues/80)) ([4c9fd92](https://github.com/KroderDev/agentic-ux/commit/4c9fd92003023e826f56f83052e28afe9c67e266))
+
 ## [0.8.0](https://github.com/KroderDev/agentic-ux/compare/v0.7.0...v0.8.0) (2026-12-28)
 
 
