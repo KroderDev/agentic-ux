@@ -89,6 +89,8 @@ Use [the private HTML view](docs/html.md) to filter planned slots, inspect evide
 
 Use the [provider matrix](docs/matrix.md) to compare whole-attempt durations, token counters and outcomes across saved batches of the same plan.
 
+Use [matched model comparisons](docs/capacities.md) to pair two verified batches by persona, model slot and repetition. The local exercise shows how identical pass counts can hide different stopping behavior.
+
 Run `node src/compare.ts baseline.json candidate.json` for an [offline regression comparison and CI example](docs/comparison.md). Repeated new probe failures gate; pilot success changes are advisory.
 
 Use [offline calibration](docs/calibration.md) to replay benchmark scores from independent captures and measure precision, recall, false alarms, evidence coverage and repeatability. Human agreement and cost require additional review data.
