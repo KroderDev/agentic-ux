@@ -79,6 +79,8 @@ Generate [offline evidence reports](docs/reports.md) from an existing pilot batc
 
 Use [offline stop diagnosis](docs/diagnose.md) to check whether tester declarations match the order states, which successes persisted through an observed reload and where evidence is missing.
 
+For [verified cancellation pilots](docs/diagnose.md#version-2-output), a pass requires a fresh reload in the same session after the last cancellation. A coordinator can perform this check within the original budget without asking the model for another decision.
+
 Set `PILOT_INSTRUCTIONS=v2` for a local pilot to try the revised stop instructions. The [control results](docs/pilot.md#stop-instructions-fresh-control-and-opt-in-runs) show why a matching declaration and confirmation after reload are separate measures. The default remains v1.
 
 Use [the private HTML view](docs/html.md) to filter planned slots, inspect evidence references and compare compatible reports offline.

@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { validateResult } from "./contracts.ts";
+import { maxDecisionTokens } from "./tester.ts";
+import {
+  confirmationSource,
+  tokenBudget,
+  type TesterReport,
+} from "./cancellation.ts";
 
 const reviewedDigest =
   "f26b390c410da5733470290d1a3f7d5360599b31cda0d1df47a355fde9ebc05f";
@@ -363,6 +370,117 @@ function testerCaptures(
     captures.push({ id: `step-${index + 1}`, action, state: observed ?? null });
   }
   return captures;
+}
+
+function checkedConfirmation(
+  value: unknown,
+  report: TesterReport,
+  limit: number,
+) {
+  const source = confirmationSource(report, limit);
+  if (source === "tester") {
+    if (!isDeepStrictEqual(value, { source, step: report.steps.length }))
+      throw Error("Invalid tester reference");
+    return {
+      source,
+      state: state(report.steps.at(-1)!.state, false) ?? null,
+    } as const;
+  }
+  if (value === null) return null;
+  const raw = record(value);
+  if (
+    source !== "coordinator" ||
+    !raw ||
+    raw.source !== source ||
+    Object.keys(raw).length !== 2
+  )
+    throw Error("Unexpected confirmation");
+  const observed = state(raw.state, false);
+  if (!observed && raw.state !== null)
+    throw Error("Invalid confirmation state");
+  return { source, state: observed ?? null } as const;
+}
+
+export function verifyPersistence(
+  entry: Record<string, unknown>,
+  immediate: string,
+  budget: { max_steps: number; timeout_seconds: number },
+) {
+  const report = entry.report as TesterReport;
+  const captures = testerCaptures(record(report)!, report.stop);
+  if (!captures) throw Error("Invalid captures");
+  const usage = record(report.usage);
+  const minimum =
+    report.steps.length +
+    Number(report.stop === "finish" || report.stop === "blocked");
+  if (
+    !usage ||
+    Object.keys(usage).length !== 2 ||
+    ![usage.input, usage.output].every(
+      (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= minimum,
+    ) ||
+    report.steps.some((step) => Object.keys(step).length !== 2)
+  )
+    throw Error("Invalid trace");
+  const { input, output } = report.usage;
+  const chargedOverrunPossible =
+    report.stop === "token-limit" && input > minimum && output > minimum;
+  const capped = [
+    "finish",
+    "blocked",
+    "step-limit",
+    "token-limit",
+    "provider-error",
+    "invalid-usage",
+  ].includes(report.stop);
+  if (
+    !chargedOverrunPossible &&
+    (input + output > tokenBudget ||
+      (capped && output > minimum * maxDecisionTokens))
+  )
+    throw Error("Invalid trace");
+  const confirmation = checkedConfirmation(
+    entry.confirmation,
+    report,
+    budget.max_steps,
+  );
+  function result(outcome: string) {
+    return { outcome, confirmation };
+  }
+  if (immediate === "infrastructure_failure" || immediate === "unverified")
+    return result(immediate);
+  let cancelled = false;
+  for (const capture of captures) {
+    const blocker = blockerOf(capture.state);
+    if (blocker)
+      return result(blocker === "sign-in-required" ? "blocked" : "unverified");
+    const orders = orderState(capture.state);
+    if (
+      orders?.other === "cancelled" ||
+      (cancelled && orders?.target === "pending")
+    )
+      return result("failure");
+    if (orders?.target === "cancelled") cancelled = true;
+  }
+  if (immediate !== "pass") return result(immediate);
+  if (
+    !confirmation ||
+    Number(entry.duration_ms) >= budget.timeout_seconds * 1000
+  )
+    return result("unverified");
+  if (!confirmation.state) return result("infrastructure_failure");
+  const orders = orderState(confirmation.state);
+  if (!orders)
+    return result(
+      blockerOf(confirmation.state) === "sign-in-required"
+        ? "blocked"
+        : "unverified",
+    );
+  return result(
+    orders.target === "cancelled" && orders.other === "pending"
+      ? "pass"
+      : "failure",
+  );
 }
 
 export function evaluateTester(

@@ -1,5 +1,25 @@
 import { isDeepStrictEqual } from "node:util";
 import type { loadSuite } from "./suite.ts";
+import type { runTester } from "./tester.ts";
+
+export type TesterReport = Awaited<ReturnType<typeof runTester>>;
+export const tokenBudget = 8000;
+
+export function confirmationSource(
+  { steps, stop }: TesterReport,
+  limit: number,
+) {
+  const cancellation = steps.findLast(
+    (s) => s.action === "cancel-target",
+  )?.state;
+  if (cancellation?.target !== "cancelled" || cancellation.other !== "pending")
+    return null;
+  const last = steps.at(-1);
+  if (last?.action === "reload") return last.state ? "tester" : null;
+  if (steps.length < limit && (stop === "finish" || stop === "blocked"))
+    return "coordinator";
+  return null;
+}
 
 export const smoke = "order-cancellation-smoke";
 const novice = "novice-shopper";

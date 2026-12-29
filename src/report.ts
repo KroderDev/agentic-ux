@@ -8,7 +8,7 @@ import {
 import { dirname, join, parse, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { expectedPlan, reviewedPlan, smoke } from "./cancellation.ts";
-import { evaluateTester } from "./evaluation.ts";
+import { evaluateTester, verifyPersistence } from "./evaluation.ts";
 import { loadSuite } from "./suite.ts";
 
 type Suite = ReturnType<typeof loadSuite>;
@@ -68,8 +68,10 @@ type Slot = {
   evidence_refs: string[];
 };
 
-function metrics(slots: Slot[]) {
-  function count(matches: (slot: Slot) => boolean) {
+function metrics(
+  slots: (Slot & { confirmation?: { state: unknown } | null })[],
+) {
+  function count(matches: (slot: (typeof slots)[number]) => boolean) {
     return {
       numerator: slots.filter(matches).length,
       denominator: slots.length,
@@ -83,7 +85,10 @@ function metrics(slots: Slot[]) {
       (s) => s.outcome === "infrastructure_failure",
     ),
     missing_observations: count(
-      (s) => s.step_count === null || s.evidence_refs.length <= s.step_count,
+      (s) =>
+        s.step_count === null ||
+        s.evidence_refs.length <= s.step_count ||
+        s.confirmation?.state === null,
     ),
   };
 }
@@ -99,7 +104,24 @@ export function replayBatch(
   batch: string,
   experimentId?: string,
 ) {
+  const batchData = readBatch(suite, batch, experimentId);
+  if (batchData.verified) throw Error("Expected immediate attempts");
+  return batchData.data;
+}
+
+export function replayVerifiedBatch(
+  suite: Suite,
+  batch: string,
+  experimentId?: string,
+) {
+  const batchData = readBatch(suite, batch, experimentId);
+  if (!batchData.verified) throw Error("Expected verified attempts");
+  return batchData.data;
+}
+
+export function readBatch(suite: Suite, batch: string, experimentId?: string) {
   const plan = reviewedPlan(suite, experimentId);
+  let verified: boolean | undefined;
   const attempts = new Map<string, Record<string, unknown>>();
   const slots: Slot[] = plan.runs.map(({ budget, ...run }) => ({
     ...run,
@@ -122,6 +144,13 @@ export function replayBatch(
       new TextDecoder("utf8", { fatal: true }).decode(readFileSync(file)),
     );
     const slot = slots[entry.position - 1];
+    const strict = entry.policy === "required-reload";
+    verified ??= strict;
+    if (
+      verified !== strict ||
+      (!strict && ("policy" in entry || "confirmation" in entry))
+    )
+      throw Error("Invalid policy");
     const {
       attempt_id,
       duration_ms,
@@ -189,11 +218,28 @@ export function replayBatch(
       evidence_refs: result.observations.map((o) => o.evidence_ref),
     });
   }
+  const report = validateReport(summarize(plan, slots, provider));
+  const data = { attempts, revision, temperatures };
+  if (!verified) return { verified: false as const, data: { ...data, report } };
+  const checked = slots.map((slot, i) => {
+    if (!slot.attempt_id) return { ...slot, confirmation: null };
+    const entry = attempts.get(slot.attempt_id)!;
+    return {
+      ...slot,
+      ...verifyPersistence(entry, slot.outcome, plan.runs[i].budget),
+    };
+  });
   return {
-    report: validateReport(summarize(plan, slots, provider)),
-    attempts,
-    revision,
-    temperatures,
+    verified: true as const,
+    data: {
+      ...data,
+      report: {
+        ...summarize(plan, checked, provider),
+        version: 2 as const,
+        policy: "required-reload" as const,
+        slots: checked,
+      },
+    },
   };
 }
 
