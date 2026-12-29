@@ -13,11 +13,20 @@ function stats(values: number[]) {
   };
 }
 
-function reading(
+export function reading(
   slot: Slot,
   entry: Record<string, unknown>,
   suite: ReturnType<typeof boundedSuite>,
+  provider: string,
 ) {
+  if (
+    (slot.duration_ms !== null && slot.duration_ms > 360000) ||
+    (entry.provider !== undefined && entry.provider !== provider) ||
+    entry.cost != null ||
+    (entry.temperature !== null &&
+      !/^\d(?:\.\d{1,3})?$/.test(String(entry.temperature)))
+  )
+    throw Error();
   const {
     usage,
     initial,
@@ -38,14 +47,27 @@ function reading(
   for (const n of [input, output])
     if (n != null && (!Number.isSafeInteger(n) || n < 0)) throw Error();
   const steps = slot.step_count!;
-  let budget = 8000;
-  if (slot.stop === "provider-error" || slot.stop === "invalid-usage") {
+  const brief = suite.brief(slot.scenario_id, slot.persona_id);
+  function requestBytes(index: number) {
     const request = {
-      ...suite.brief(slot.scenario_id, slot.persona_id),
-      state: actions.at(-1)?.state ?? initial,
-      history: actions.slice(-4),
+      ...brief,
+      state: index === 0 ? initial : actions[index - 1].state,
+      history: actions
+        .slice(Math.max(0, index - 4), index)
+        .map(({ action, state }) => ({ action, state })),
     };
-    budget -= Buffer.byteLength(JSON.stringify(request)) + 1;
+    return Buffer.byteLength(JSON.stringify(request));
+  }
+  let budget = 8000;
+  let minimumUsage = 0;
+  if (
+    slot.stop === "provider-error" ||
+    slot.stop === "invalid-usage" ||
+    slot.stop === "token-limit"
+  ) {
+    const bytes = requestBytes(steps);
+    if (slot.stop === "token-limit") minimumUsage = budget - bytes;
+    else budget -= bytes + 1;
   }
   if (entry.model_revision === "mock-v1") {
     if (
@@ -76,7 +98,15 @@ function reading(
       slot.evidence_refs.length > steps);
   const possible = (calls: number) => {
     const lastCharge = slot.stop === "token-limit" && calls === steps + 1;
-    if (entry.model_revision === "mock-v1")
+    const mock = entry.model_revision === "mock-v1";
+    let maxInput = 0;
+    for (let i = 0; i < calls; i++)
+      maxInput += Math.min(4064, requestBytes(i) + 768);
+    const maxTotal = mock
+      ? 2 * calls
+      : (input ?? maxInput) + (output ?? 32 * calls);
+    if (maxTotal < (lastCharge ? 8001 : minimumUsage)) return false;
+    if (mock)
       return (
         !lastCharge &&
         (calls < 3 || slot.stop === "finish") &&
@@ -85,13 +115,11 @@ function reading(
       );
     const prompt = input ?? calls;
     const completion = output ?? calls;
-    const maxTotal = (input ?? 4064 * calls) + (output ?? 32 * calls);
     return (
       prompt >= calls &&
-      prompt <= 4064 * calls &&
+      prompt <= maxInput &&
       completion >= calls &&
       completion <= 32 * calls &&
-      (!lastCharge || maxTotal > 8000) &&
       prompt + completion <= (lastCharge ? 8768 : budget)
     );
   };
@@ -159,19 +187,11 @@ function matrix([root, experiment_id, ...batches]: string[]) {
     );
     const { provider } = report;
     if (!provider || !revision) throw Error();
-    for (const [id, entry] of attempts) {
-      if (
-        ids.has(id) ||
-        (entry.provider !== undefined && entry.provider !== provider) ||
-        entry.cost != null ||
-        (entry.temperature !== null &&
-          !/^\d(?:\.\d{1,3})?$/.test(String(entry.temperature)))
-      )
-        throw Error();
+    for (const id of attempts.keys()) {
+      if (ids.has(id)) throw Error();
       ids.add(id);
     }
     return report.slots.map((slot) => {
-      if (slot.duration_ms !== null && slot.duration_ms > 360000) throw Error();
       const temperature = temperatures.get(slot.model);
       const configuration =
         provider === "mock"
@@ -186,7 +206,7 @@ function matrix([root, experiment_id, ...batches]: string[]) {
         configuration,
       };
       const usage = slot.attempt_id
-        ? reading(slot, attempts.get(slot.attempt_id)!, suite)
+        ? reading(slot, attempts.get(slot.attempt_id)!, suite, provider)
         : null;
       return { identity, slot, usage };
     });

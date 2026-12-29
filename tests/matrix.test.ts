@@ -222,11 +222,11 @@ test("rejects counters outside cumulative pilot and adapter limits", (t) => {
     );
     assert.throws(() => providerMatrix(args));
   }
-  const steps = Array(3).fill({ action: "reload", state: initial });
+  const steps = Array(7).fill({ action: "reload", state: initial });
   for (const usage of [
-    { input: 7998, output: 4 },
-    { input: 3, output: 4 },
-    { input: 30, output: 3 },
+    { input: 7993, output: 8 },
+    { input: 7, output: 8 },
+    { input: 30, output: 7 },
   ]) {
     writeFileSync(
       file,
@@ -257,6 +257,49 @@ test("rejects counters outside cumulative pilot and adapter limits", (t) => {
   assert.equal(group.stops["provider-error"], 1);
   assert.equal(group.tokens.partial.input.total, 0);
   assert.equal(group.tokens.complete.count, 1);
+});
+
+test("bounds ordinary input by each visible state and four-step history", (t) => {
+  const { a, b, args, save } = fixture(t);
+  save(a, 1);
+  const state = { ...initial, target: "cancelled" };
+  const steps = [
+    { action: "cancel-target", state },
+    ...Array(4).fill({ action: "reload", state }),
+  ];
+  const { file, record } = save(b, 2, {
+    report: { ...report, steps, usage: { input: 6681, output: 32 } },
+  });
+  assert.equal(providerMatrix(args).groups[0].tokens.complete.count, 2);
+  for (const usage of [{ input: 6682, output: 32 }, { input: 6682 }]) {
+    writeFileSync(
+      file,
+      JSON.stringify({ ...record, report: { ...report, steps, usage } }),
+    );
+    assert.throws(() => providerMatrix(args));
+  }
+});
+
+test("unrelated step fields cannot inflate the serialized request allowance", (t) => {
+  const { a, b, args, save } = fixture(t);
+  save(a, 1);
+  const step = { action: "reload", state: initial };
+  const { file, record } = save(b, 1);
+  for (const entry of [step, { ...step, padding: "x".repeat(2000) }]) {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...record,
+        report: {
+          initial,
+          steps: [entry],
+          stop: "finish",
+          usage: { input: 3500, output: 12 },
+        },
+      }),
+    );
+    assert.throws(() => providerMatrix(args), /^Error: Matrix failed$/);
+  }
 });
 
 test("tracks the last charged call crossing the token budget as partial usage", (t) => {
@@ -303,14 +346,24 @@ test("requires a possible budget overrun for a charged token-limit decision", (t
     assert.throws(() => providerMatrix(args));
   }
   const steps = [{ action: "reload", state: initial }];
-  write({ input: 7950, output: 50 }, steps);
+  const reloaded = [...steps, ...steps];
+  write({ input: 200, output: 12 }, reloaded);
+  assert.throws(() => providerMatrix(args));
+  write({ input: 200 }, reloaded);
+  assert.throws(() => providerMatrix(args));
+  write({ output: 2 }, reloaded);
+  assert.throws(() => providerMatrix(args));
+  write({ input: 7950 }, steps);
+  assert.throws(() => providerMatrix(args));
+  const long = Array(8).fill(steps[0]);
+  write({ input: 7743, output: 257 }, long);
   assert.throws(() => providerMatrix(args));
   for (const usage of [
     { input: 7950 },
     { output: 50 },
     { input: 7951, output: 50 },
   ]) {
-    write(usage, steps);
+    write(usage, long);
     assert.equal(providerMatrix(args).groups[0].tokens.partial.count, 1);
   }
 });
@@ -370,12 +423,12 @@ test("provider faults require room for the next request", (t) => {
   const { a, b, args, save } = fixture(t);
   save(a, 1);
   const { file, record } = save(b, 2);
-  const steps = Array(2).fill({ action: "reload", state: initial });
+  const steps = Array(8).fill({ action: "reload", state: initial });
   for (const stop of ["provider-error", "invalid-usage"]) {
     for (const usage of [
-      { input: 7998, output: 2 },
-      { input: 7998 },
-      { input: 7997 },
+      { input: 7992, output: 8 },
+      { input: 7992 },
+      { input: 7991 },
     ]) {
       writeFileSync(
         file,
