@@ -98,12 +98,17 @@ function fields(text: string) {
   return text.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length;
 }
 
-function parse(text: string): Config {
+function exactInput(text: string) {
   const input = JSON.parse(text);
-  const { version, path, before, after, ...actions } = input;
   requireInput(
-    fields(text) === fields(JSON.stringify(input)) && validPath(path),
+    fields(text) === fields(JSON.stringify(input)) && validPath(input.path),
   );
+  return input;
+}
+
+function parse(text: string): Config {
+  const input = exactInput(text);
+  const { version, path, before, after, ...actions } = input;
   const observations = { path, before: target(before), after: target(after) };
   if (version === 1) {
     const { activate, ...extra } = actions;
@@ -133,7 +138,11 @@ function parse(text: string): Config {
   return { version, ...observations, steps: steps.map(step) };
 }
 
-async function load(origins: string[], configPath: string): Promise<Config> {
+async function load<T>(
+  origins: string[],
+  configPath: string,
+  parse: (text: string) => T,
+): Promise<T> {
   try {
     requireInput(new Set(origins).size === origins.length);
     for (const origin of origins) {
@@ -338,29 +347,65 @@ async function press(page: Page, element: Control, keyName: string) {
     throw new Error();
 }
 
+const nestedControl =
+  "a[href],area[href],button,input,select,textarea,summary,label,iframe,embed,object,audio[controls],video[controls],[contenteditable],[tabindex]," +
+  "[role]:not([role=none i],[role=presentation i],[role=generic i],[role=img i])";
+
+type Point = { x: number; y: number };
+
+async function requireLightDomHit(page: Page, point: Point) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { backendNodeId } = await session.send(
+      "DOM.getNodeForLocation",
+      point,
+    );
+    const { object } = await session.send("DOM.resolveNode", { backendNodeId });
+    if (!object.objectId) throw new Error();
+    const { result } = await session.send("Runtime.callFunctionOn", {
+      objectId: object.objectId,
+      functionDeclaration: "function(){return this.getRootNode() === document}",
+      returnByValue: true,
+    });
+    if (result.value !== true) throw new Error();
+  } finally {
+    await session.detach();
+  }
+}
+
 async function activate(
   page: Page,
   element: Control,
   control: Locator,
   step: Exclude<Step, { action: "scroll" }>,
   destination?: string,
+  recheck?: () => Promise<void>,
 ) {
   const keyboard = step.action === "press";
   const binding = `click_${randomUUID()}`;
   const delivered = Promise.withResolvers<boolean>();
-  await page.exposeBinding(binding, ({ frame }) => {
-    if (frame === page.mainFrame()) delivered.resolve(true);
+  const hovered = Promise.withResolvers<Point | false>();
+  const pressed = Promise.withResolvers<boolean>();
+  await page.exposeBinding(binding, ({ frame }, type, valid, x, y) => {
+    if (frame !== page.mainFrame()) return;
+    if (type === "pointermove") hovered.resolve(valid ? { x, y } : false);
+    else if (type === "pointerdown") pressed.resolve(valid);
+    else if (type === "click") delivered.resolve(valid);
   });
+  const current = () =>
+    control.evaluate(
+      (node, { original, destination }) =>
+        node === original &&
+        (!destination ||
+          (node instanceof HTMLAnchorElement &&
+            node.href === destination &&
+            !node.hasAttribute("download") &&
+            (!node.target || node.target === "_self"))),
+      { original: element, destination },
+    );
+  if (destination && !(await current())) throw new Error();
   await element.evaluate(
-    (node, { key, keyboard, destination }) => {
-      if (
-        destination &&
-        (!(node instanceof HTMLAnchorElement) ||
-          node.href !== destination ||
-          node.hasAttribute("download") ||
-          (node.target && node.target !== "_self"))
-      )
-        throw new Error();
+    (node, { key, keyboard, nested }) => {
       if (keyboard && !node.matches(":focus")) throw new Error();
       const notify = Reflect.get(window, key);
       let ready = !keyboard;
@@ -376,23 +421,39 @@ async function activate(
           },
           { capture: true, once: true },
         );
-      node.addEventListener(
-        "click",
-        (event) => {
-          if (ready && event.isTrusted && node.isConnected) void notify();
-        },
-        { capture: true, once: true },
-      );
+      const receive = (event: Event) => {
+        if (!ready || !event.isTrusted || !node.isConnected) return;
+        if (nested) {
+          for (const part of event.composedPath()) {
+            if (part === node) break;
+            if (part instanceof Element && part.matches(nested))
+              return void notify(event.type, false);
+          }
+        }
+        if (event instanceof MouseEvent)
+          void notify(
+            event.type,
+            true,
+            Math.floor(event.clientX),
+            Math.floor(event.clientY),
+          );
+      };
+      if (nested)
+        for (const event of ["pointermove", "pointerdown"])
+          node.addEventListener(event, receive, { capture: true, once: true });
+      node.addEventListener("click", receive, { capture: true, once: true });
     },
-    { key: binding, keyboard, destination },
+    { key: binding, keyboard, nested: recheck && nestedControl },
   );
   if (!keyboard) {
     await element.hover();
+    const point = recheck ? await requireReceipt(hovered.promise) : undefined;
+    if (point) await requireLightDomHit(page, point);
     await page.mouse.down();
-    if (
-      !(await control.evaluate((node, original) => node === original, element))
-    )
-      throw new Error();
+    if (recheck) await requireReceipt(pressed.promise);
+    await recheck?.();
+    if (!(await current())) throw new Error();
+    if (point) await requireLightDomHit(page, point);
   }
   await Promise.all([
     destination &&
@@ -403,12 +464,18 @@ async function activate(
     keyboard ? page.keyboard.press("Enter") : page.mouse.up(),
   ]);
   await requireReceipt(delivered.promise);
+  if (destination && recheck)
+    await page.waitForLoadState("load", { timeout: 0 });
   if (destination && page.url() !== destination) throw new Error();
 }
 
-async function requireReceipt(receipt: Promise<boolean>) {
-  if (!(await Promise.race([receipt, delay(1500, false, { ref: false })])))
-    throw new Error();
+async function requireReceipt<T>(receipt: Promise<T>) {
+  const value = await Promise.race([
+    receipt,
+    delay(1500, false as const, { ref: false }),
+  ]);
+  if (!value) throw new Error();
+  return value;
 }
 
 async function observeForms(page: Page, element?: Control) {
@@ -476,7 +543,7 @@ async function perform(
 type Outcome = "pass" | "failure" | "unverified";
 
 export async function checkApp(origin: string, configPath: string) {
-  return execute(origin, await load([origin], configPath));
+  return execute(origin, await load([origin], configPath, parse));
 }
 
 export async function prepareComparison(
@@ -484,7 +551,7 @@ export async function prepareComparison(
   candidate: string,
   configPath: string,
 ) {
-  const config = await load([baseline, candidate], configPath);
+  const config = await load([baseline, candidate], configPath, parse);
   return async (side: "baseline" | "candidate", width: 390 | 1280) => {
     const capture: Capture = { width };
     const origin = side === "baseline" ? baseline : candidate;
@@ -514,6 +581,57 @@ async function execute(origin: string, config: Config, capture?: Capture) {
           outcome,
           evidence: { ...evidence, completed_steps },
         };
+  const outcome = await isolated(
+    origin,
+    config,
+    capture?.width,
+    async (page, session) => {
+      evidence.before = true;
+      for (const step of config.steps) {
+        session.destination =
+          step.action === "activate" && step.path
+            ? origin + step.path
+            : undefined;
+        await perform(page, step, config.version, session.destination);
+        session.signal.throwIfAborted();
+        completed_steps++;
+      }
+      const after = locate(page, config.after);
+      try {
+        await after.waitFor();
+      } catch (error) {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+      }
+      const visible = await after.isVisible();
+      await session.healthy();
+      if (capture && visible) {
+        page.on("framenavigated", session.abort);
+        capture.png = await page.screenshot();
+        if (!(await after.isVisible())) throw new Error();
+        await session.healthy();
+      }
+      evidence.afterChecked = true;
+      evidence.after = visible;
+      return visible ? "pass" : "failure";
+    },
+  );
+  return result(outcome);
+}
+
+type Session = {
+  destination?: string;
+  navigating?: boolean;
+  signal: AbortSignal;
+  abort: () => void;
+  healthy: () => Promise<void>;
+};
+
+async function isolated(
+  origin: string,
+  config: Pick<Config, "version" | "path" | "before">,
+  width: number | undefined,
+  run: (page: Page, session: Session) => Promise<Outcome>,
+): Promise<Outcome> {
   const controller = new AbortController();
   const signal = AbortSignal.any([
     controller.signal,
@@ -534,7 +652,7 @@ async function execute(origin: string, config: Config, capture?: Capture) {
       signal.throwIfAborted();
       const context = await browser.newContext({
         offline: true,
-        viewport: { width: capture?.width ?? 1280, height: 720 },
+        viewport: { width: width ?? 1280, height: 720 },
         deviceScaleFactor: 1,
         serviceWorkers: "block",
         acceptDownloads: false,
@@ -543,18 +661,38 @@ async function execute(origin: string, config: Config, capture?: Capture) {
       page.setDefaultTimeout(1500);
       let pending = 0;
       let requests = 0;
-      let destination: string | undefined;
+      const session: Session = {
+        signal,
+        abort: () => controller.abort(),
+        async healthy() {
+          if (
+            !(await page.locator("body").isVisible()) ||
+            (session.destination && page.url() !== session.destination) ||
+            !page.url().startsWith(origin + "/") ||
+            pending
+          )
+            throw new Error();
+          signal.throwIfAborted();
+        },
+      };
+      if ("choices" in config) {
+        session.destination = origin + config.path;
+        session.navigating = true;
+      }
       await context.routeWebSocket(/.*/, (socket) => socket.close());
       await context.route(/.*/, async (route) => {
         pending++;
         try {
           if (++requests > 32 || pending > 8) throw new Error();
-          if (
-            destination &&
-            route.request().isNavigationRequest() &&
-            route.request().url() !== destination
-          )
-            throw new Error();
+          if (route.request().isNavigationRequest()) {
+            if (
+              session.navigating === false ||
+              (session.destination &&
+                route.request().url() !== session.destination)
+            )
+              throw new Error();
+            if (session.navigating) session.navigating = false;
+          }
           await serve(route, page, origin, signal, config.version);
         } catch {
           controller.abort();
@@ -565,48 +703,171 @@ async function execute(origin: string, config: Config, capture?: Capture) {
       });
       await page.goto(origin + config.path, { timeout: 3000 });
       await locate(page, config.before).waitFor();
-      evidence.before = true;
-      for (const step of config.steps) {
-        destination =
-          step.action === "activate" && step.path
-            ? origin + step.path
-            : undefined;
-        await perform(page, step, config.version, destination);
-        signal.throwIfAborted();
-        completed_steps++;
-      }
-      const after = locate(page, config.after);
-      try {
-        await after.waitFor();
-      } catch (error) {
-        if (!(error instanceof errors.TimeoutError)) throw error;
-      }
-      const visible = await after.isVisible();
-      if (
-        !(await page.locator("body").isVisible()) ||
-        (destination && page.url() !== destination) ||
-        !page.url().startsWith(origin + "/") ||
-        pending
-      )
-        throw new Error();
-      signal.throwIfAborted();
-      if (capture && visible) {
-        page.on("framenavigated", () => controller.abort());
-        capture.png = await page.screenshot();
-        if (!(await after.isVisible()) || pending) throw new Error();
-        signal.throwIfAborted();
-      }
-      evidence.afterChecked = true;
-      evidence.after = visible;
-      return result(visible ? "pass" : "failure");
+      return await run(page, session);
     } finally {
       signal.removeEventListener("abort", stop);
       controller.abort();
       await browser.close();
     }
   } catch {
-    return result("unverified");
+    return "unverified";
   }
+}
+
+type Choice = Target & { path?: string };
+
+function exploration(text: string) {
+  const {
+    version,
+    path,
+    before,
+    goal,
+    preserve,
+    choices,
+    max_steps,
+    require_reload,
+    ...extra
+  } = exactInput(text);
+  requireInput(
+    version === 1 &&
+      require_reload === true &&
+      !Object.keys(extra).length &&
+      Number.isInteger(max_steps) &&
+      max_steps >= 1 &&
+      max_steps <= 8 &&
+      Array.isArray(choices) &&
+      choices.length >= 1 &&
+      choices.length <= 8,
+  );
+  const identities = new Set<string>();
+  const allowed: Choice[] = choices.map(({ path, ...control }: Choice) => {
+    const choice = target(control, ["button", "link"]);
+    identities.add(
+      choice.role +
+        ":" +
+        choice.name
+          .replace(/[\u200b\u00ad]/gu, "")
+          .trim()
+          .replace(/\s+/gu, " "),
+    );
+    requireInput(
+      choice.role === "link" ? validPath(path!) : path === undefined,
+    );
+    return { ...choice, path };
+  });
+  requireInput(identities.size === allowed.length);
+  return {
+    version: 1 as const,
+    path,
+    before: target(before),
+    goal: target(goal),
+    preserve: target(preserve),
+    choices: allowed,
+    max_steps,
+  };
+}
+
+async function observable(locator: Locator) {
+  if (!(await locator.isVisible())) return false;
+  return locator.evaluate((node) => {
+    if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))
+      return false;
+    let current: Element | null = node;
+    while (current) {
+      if (current.hasAttribute("inert")) return false;
+      const root = current.getRootNode();
+      current =
+        current.assignedSlot ??
+        current.parentElement ??
+        (root instanceof ShadowRoot ? root.host : null);
+    }
+    return true;
+  });
+}
+
+async function select(page: Page, choices: Choice[]) {
+  const visible = await Promise.all(
+    choices.map((choice) => observable(locate(page, choice))),
+  );
+  const matches = choices.filter((_, i) => visible[i]);
+  if (matches.length !== 1) throw new Error();
+  return matches[0];
+}
+
+export async function exploreApp(origin: string, configPath: string) {
+  const config = await load([origin], configPath, exploration);
+  const evidence = { completed_steps: 0, reloaded: false };
+  const outcome = await isolated(
+    origin,
+    config,
+    undefined,
+    async (page, session) => {
+      const before = locate(page, config.before);
+      if (!(await observable(before))) return "unverified";
+      const goal = locate(page, config.goal);
+      const preserve = locate(page, config.preserve);
+      const named = page
+        .getByRole(config.preserve.role, { name: /\S/ })
+        .filter({ visible: true });
+      const single = (await named.count()) === 1;
+      const used = new Set<Choice>();
+      let last: Choice | undefined;
+      while (true) {
+        const reached = await observable(goal);
+        const unchanged = await observable(preserve);
+        const changed = !unchanged && single && (await observable(named));
+        const reverted =
+          evidence.reloaded &&
+          !reached &&
+          ((await observable(before)) ||
+            (await observable(locate(page, last!))));
+        await session.healthy();
+        if (!unchanged) return last && changed ? "failure" : "unverified";
+        if (reverted) return "failure";
+        if (evidence.reloaded) return reached ? "pass" : "unverified";
+        if (evidence.completed_steps >= config.max_steps) return "unverified";
+        if (reached) {
+          if (!last) return "unverified";
+          session.navigating = true;
+          if (!(await page.reload())) throw new Error();
+          evidence.reloaded = true;
+          continue;
+        }
+        const choice = await select(page, config.choices);
+        if (used.has(choice)) return "unverified";
+        const destination = choice.path ? origin + choice.path : undefined;
+        const control = locate(page, choice);
+        const element = await control.elementHandle();
+        if (!(await element.isEnabled())) throw new Error();
+        await activate(
+          page,
+          element,
+          control,
+          { action: "activate", target: choice },
+          destination,
+          async () => {
+            if (
+              (await select(page, config.choices)) !== choice ||
+              (await observable(goal)) ||
+              !(await observable(preserve)) ||
+              !(await element.isEnabled())
+            )
+              throw new Error();
+            await session.healthy();
+            if (destination) {
+              session.destination = destination;
+              session.navigating = true;
+            }
+          },
+        );
+        session.navigating = false;
+        last = choice;
+        used.add(choice);
+        evidence.completed_steps++;
+      }
+    },
+  );
+  return { version: 1 as const, outcome, evidence };
 }
 
 if (import.meta.main) {
