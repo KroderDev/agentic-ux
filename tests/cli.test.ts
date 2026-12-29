@@ -73,6 +73,7 @@ test("run rejects unsupported plans, settings and unsafe output before creating 
     [smoke, "mock", join(root, "assertions/Withheld")],
   ]) {
     invalid(/Run failed/, "run", root, id, mode, target);
+    invalid(/^Verify failed\n$/, "verify", root, id, mode, target);
     assert.ok(!existsSync(target));
   }
 });
@@ -343,6 +344,19 @@ test("invalid arguments fail with usage guidance on stderr", () => {
     ["--unknown"],
     ["run"],
     ["run", ".", "search", "cloud", "out"],
+    ["verify", ".", smoke, "mock", " "],
+    ["verify", ".", smoke, "cloud", "out"],
+    ["verify", ".", smoke, "mock", "out", "extra"],
+    ["findings", ".", smoke, " "],
+    ["findings", ".", smoke, "--markdown"],
+    ["findings", ".", smoke, "--markdown", "--markdown"],
+    ["findings", "--markdown", smoke, "batch"],
+    ["findings", ".", "--markdown", "batch"],
+    ["findings", ".", smoke, "batch", "--other"],
+    ["capacities", ".", smoke, "left"],
+    ["capacities", ".", smoke, "left", " "],
+    ["explore", "origin", " "],
+    ["explore", "origin", "config", "extra"],
     ["replay", ".", "", "batch", "out"],
     ["diagnose", ".", "search"],
     ["diagnose", ".", "search", "batch", "extra"],
